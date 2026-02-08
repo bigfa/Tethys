@@ -1,0 +1,27 @@
+name = "tethys-queue-consumers"
+main = "src/index.ts"
+compatibility_date = "2026-02-08"
+compatibility_flags = ["nodejs_compat"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tethys-db"
+database_id = "eb3d7069-639c-4dba-93e5-5146fe34049c"
+
+[[r2_buckets]]
+binding = "HISTORY"
+bucket_name = "tethys-assets"
+
+[[services]]
+binding = "IMAGE_PROCESSOR"
+service = "tethys-image-processor"
+
+[[queues.consumers]]
+queue = "tethys-processing"
+max_batch_size = 1
+max_batch_timeout = 5
+
+[[queues.consumers]]
+queue = "tethys-email"
+max_batch_size = 10
+max_batch_timeout = 5

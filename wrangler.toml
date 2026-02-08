@@ -1,0 +1,31 @@
+name = "tethys"
+pages_build_output_dir = ".vercel/output/static"
+compatibility_date = "2026-02-08"
+compatibility_flags = ["nodejs_compat"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tethys-db"
+database_id = "eb3d7069-639c-4dba-93e5-5146fe34049c"
+
+[[r2_buckets]]
+binding = "HISTORY"
+bucket_name = "tethys-assets"
+
+[[services]]
+binding = "IMAGE_PROCESSOR"
+service = "tethys-image-processor"
+
+[[queues.producers]]
+binding = "PROCESSING_QUEUE"
+queue = "tethys-processing"
+
+[[queues.producers]]
+binding = "EMAIL_QUEUE"
+queue = "tethys-email"
+
+[vars]
+PAID_BURST_SOFT_THRESHOLD_PER_HOUR = "60"
+PAID_DAILY_SOFT_THRESHOLD = "500"
+MAGIC_LINK_EXPIRY_MINUTES = "15"
+EMAIL_FROM = "noreply@wpista.com"
