@@ -90,7 +90,7 @@ description: "Task list for feature 001 implementation"
 - [ ] T038 [US3] Implement history delete endpoint in `/Users/rich/Projects/Tethys/app/api/history/[itemId]/route.ts`
 - [ ] T039 [US3] Persist paid-user outputs to R2 in `/Users/rich/Projects/Tethys/lib/storage/history-store.ts`
 - [ ] T040 [US3] Implement paid entitlement checks in `/Users/rich/Projects/Tethys/lib/billing/entitlements.ts`
-- [ ] T041 [US3] Build history UI (list, download, delete) in `/Users/rich/Projects/Tethys/app/(dashboard)/history/page.tsx`
+- [ ] T041 [US3] Build history UI (list, download, delete) in `/Users/rich/Projects/Tethys/app/(dashboard)/dashboard/history/page.tsx`
 - [ ] T042 [US3] Add paid history authorization tests in `/Users/rich/Projects/Tethys/tests/integration/history.access-control.test.ts`
 - [ ] T043 [US3] Add paid unlimited behavior tests in `/Users/rich/Projects/Tethys/tests/integration/images.paid-unlimited.test.ts`
 
@@ -107,7 +107,7 @@ description: "Task list for feature 001 implementation"
 - [ ] T044 [US4] Implement Stripe webhook endpoint in `/Users/rich/Projects/Tethys/app/api/webhooks/stripe/route.ts`
 - [ ] T045 [US4] Implement subscription upsert logic in `/Users/rich/Projects/Tethys/lib/billing/stripe-sync.ts`
 - [ ] T046 [US4] Implement downgrade grace period logic (30-day history retention, read-only access) in `/Users/rich/Projects/Tethys/lib/billing/grace-period.ts`
-- [ ] T047 [US4] Build billing page in `/Users/rich/Projects/Tethys/app/(dashboard)/billing/page.tsx`
+- [ ] T047 [US4] Build billing page in `/Users/rich/Projects/Tethys/app/(dashboard)/dashboard/billing/page.tsx`
 - [ ] T048 [US4] Add invite revoke endpoint (DELETE) in `/Users/rich/Projects/Tethys/app/api/invites/route.ts`
 - [ ] T049 [US4] Add webhook idempotency tests in `/Users/rich/Projects/Tethys/tests/integration/billing.webhook-idempotency.test.ts`
 - [ ] T050 [US4] Add downgrade/grace period tests in `/Users/rich/Projects/Tethys/tests/integration/billing.downgrade-grace.test.ts`
