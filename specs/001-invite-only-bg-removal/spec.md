@@ -135,6 +135,17 @@ Image processing and outbound email delivery must be executed through queues so 
 - Email provider temporary outage should trigger queued retries and DLQ fallback without leaking provider error details to end users.
 - Manual pro expiry timestamp lands during an active session; entitlement refresh should converge without requiring unsafe stale access.
 - Stripe credentials missing at boot/runtime should force admin-managed billing mode and suppress billing/checkout entry points.
+- Two concurrent requests consume the last remaining invite use simultaneously (race condition on `used_count`).
+- Two concurrent free-tier requests both pass quota check before either increments the daily counter (TOCTOU race).
+- Stripe webhook replayed or delivered multiple times for the same `event_id` (idempotency failure).
+- URL ingest follows redirect chain to internal/private/loopback IP address (SSRF vector).
+- R2 object delete fails after DB soft-delete succeeds, leaving orphaned storage objects with no metadata reference.
+- Session JWT carries stale `plan: "free"` after user upgrades to pro mid-session; entitlement check uses cached JWT value instead of live DB state.
+- User is suspended by admin but existing JWT is still valid; suspended user continues to access protected resources until token expires.
+- URL proxy download fails mid-loading (timeout, non-image content type, oversized response); stage must revert to empty state with actionable error message.
+- User drags compare split line outside the stage bounds; pointer capture must clamp calculated position to 0–100% range.
+- User begins dragging split line while reveal animation is still sweeping; animation must cancel immediately and yield to manual drag position.
+- User pastes a URL that responds with a 3xx redirect to a different content type (e.g., HTML login page); proxy must reject based on final response content type.
 
 ## Requirements *(mandatory)*
 
@@ -173,8 +184,8 @@ Image processing and outbound email delivery must be executed through queues so 
 - **FR-031**: URL-based upload MUST validate remote content type/size and return actionable errors for invalid or inaccessible URLs.
 - **FR-032**: Free-plan users MUST have browser-local processing history (client-side persistence only) that survives refresh and MUST NOT create server-side paid history records.
 - **FR-033**: Browser-local free history MUST include at minimum timestamp, thumbnail/preview reference, output reference, and quota snapshot at processing time.
-- **FR-034**: Result preview MUST provide a leftward background-removal reveal transition using original image + masked output overlay.
-- **FR-035**: Result preview MUST provide user-controlled compare scrubbing (drag/slider) after or during reveal transition.
+- **FR-034**: ~~Result preview MUST provide a leftward background-removal reveal transition using original image + masked output overlay.~~ Superseded by FR-068/FR-071: layer order inverted and animation target changed to 50%.
+- **FR-035**: ~~Result preview MUST provide user-controlled compare scrubbing (drag/slider) after or during reveal transition.~~ Superseded by FR-069/FR-070: replaced range slider with direct on-image drag split line.
 - **FR-036**: UI animation flow MUST respect reduced-motion accessibility settings and provide an immediate static compare fallback.
 - **FR-037**: Homepage (`/`) MUST contain the primary upload/removal workbench so users can start image intake directly from landing.
 - **FR-038**: Uploader MUST render a pre-submit original-image preview immediately after valid input selection (file/drop/paste/url), before any processing API request is sent.
@@ -197,6 +208,28 @@ Image processing and outbound email delivery must be executed through queues so 
 - **FR-055**: If Stripe billing configuration is missing, system MUST hide billing/order/checkout UI and links for all users.
 - **FR-056**: In Stripe-disabled mode, user plan changes MUST be administered only via admin controls; Stripe webhook processing MUST be bypassed safely.
 - **FR-057**: Effective plan precedence MUST be deterministic: admin forced-pro > active Stripe pro > unexpired manual pro grant > free.
+- **FR-058**: Invite consumption (`used_count` increment) and free-tier quota increment MUST use atomic operations (D1 transactions or conditional SQL with row-level checks) to prevent race conditions under concurrent requests.
+- **FR-059**: Stripe webhook handler MUST check `BillingEventLog` for idempotency before processing any event, using `provider_event_id` as deduplication key. Duplicate events MUST be safely ignored.
+- **FR-060**: User entity MUST include a persisted `account_status` field (`active` | `suspended`) in the database schema, distinct from `deactivated_at` (which covers deletion). Admin mutations and middleware MUST reference this field.
+- **FR-061**: Auth `request-link` endpoint MUST use constant-time response patterns (e.g., always enqueue an email task and return identical latency) to prevent timing-based email enumeration regardless of whether the email exists in the system.
+- **FR-062**: Fair-use soft thresholds (burst per hour, daily cap) for paid users MUST be enforced at the queue consumer or processing layer with actual deprioritization/delay logic; threshold values MUST NOT be computed and discarded.
+- **FR-063**: URL ingest MUST validate redirect destinations against an allow-list of public IP ranges to prevent SSRF. Private/loopback/link-local IPs MUST be blocked. Redirect chain depth MUST be bounded (max 3 hops).
+- **FR-064**: History deletion MUST handle R2 object cleanup failures with a reconciliation mechanism (retry queue or scheduled cleanup job) to prevent permanently orphaned objects after DB soft-delete succeeds.
+- **FR-065**: Session JWT MUST NOT embed mutable entitlement fields (e.g., `plan`) that become stale during token lifetime. Entitlement resolution MUST query current DB/subscription state on each protected request.
+- **FR-066**: Grace-period entitlement resolution MUST return a semantically distinct grace state (e.g., `plan: "pro"` with `isGraceMode: true` or a dedicated `grace` status) rather than silently downgrading to `plan: "free"`, so UI can render appropriate read-only messaging.
+- **FR-067**: Users with `account_status = suspended` MUST have existing sessions rejected at the auth middleware level; suspension MUST take effect without waiting for JWT expiry.
+- **FR-068**: Compare view MUST use inverted layer order — base layer: output (background-removed result), overlay with clip-path: original (with background) — so that scrubbing visually reveals the background being removed and produces an obvious before/after contrast.
+- **FR-069**: Compare interaction MUST support direct drag-on-image split line via pointer events (`pointerdown`/`pointermove`/`pointerup` with `setPointerCapture`), replacing the separate range slider below the stage.
+- **FR-070**: Compare split line MUST render a circular drag handle (grip icon) on the divider line to provide clear affordance for drag interaction. Handle MUST be touch-friendly (minimum 44x44 px hit area).
+- **FR-071**: After processing completes, reveal animation MUST sweep the split line from right edge to 50% center position, then hold at 50% for user-controlled drag comparison.
+- **FR-072**: If user initiates drag on the split line during reveal animation, the animation MUST cancel immediately and yield to manual control.
+- **FR-073**: All primary action buttons (select/change image, process, download) MUST be rendered as a floating toolbar overlaying the bottom of the display stage, not in a separate card below.
+- **FR-074**: Floating toolbar MUST display context-sensitive buttons based on stage state: empty → "Select image"; preview → "Change image" + "Remove background"; processing → disabled indicator; result → "Change image" + "Reprocess" + "Download".
+- **FR-075**: Floating toolbar MUST use semi-transparent backdrop (`backdrop-filter: blur`) for readability over image content.
+- **FR-076**: URL paste (in stage or via URL input) MUST trigger automatic server-side proxy download with a loading state displayed on the display stage, rather than using the raw remote URL directly as preview source.
+- **FR-077**: System MUST provide a lightweight image proxy endpoint (`GET /api/images/proxy?url=`) that fetches, validates content type and size, and returns the image blob. The endpoint MUST reuse SSRF protections from url-ingest (FR-063).
+- **FR-078**: URL proxy download loading state MUST be visually indicated on the display stage (spinner or skeleton overlay) until the image blob is available for local preview via `URL.createObjectURL`.
+- **FR-079**: "Preview & Result" and "Upload" cards MUST be merged into one self-contained workbench card; URL input SHOULD be accessible from a collapsible entry within the floating toolbar or inline below the stage.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -242,3 +275,11 @@ Image processing and outbound email delivery must be executed through queues so 
 - **SC-019**: 99% of accepted magic-link email requests enqueue successfully in under 150 ms server-side time (excluding network latency).
 - **SC-020**: 100% of environments without Stripe config hide billing/order/checkout entry points in UI regression tests.
 - **SC-021**: 100% of manual pro grants with configured expiry auto-demote entitlement within 60 seconds after expiry in integration tests.
+- **SC-022**: 100% of concurrent invite consumption attempts for the last remaining use result in exactly one successful redemption in concurrency tests.
+- **SC-023**: 100% of replayed Stripe webhook events (duplicate `provider_event_id`) are idempotently ignored without duplicate state mutations in integration tests.
+- **SC-024**: 100% of URL ingest attempts targeting private/loopback/link-local IP addresses are blocked in security tests.
+- **SC-025**: 100% of suspended-user requests are rejected at middleware regardless of JWT validity in authorization tests.
+- **SC-026**: 100% of compare interactions use direct on-image drag with visible split line and grip handle; no separate range slider exists below the stage in UI regression tests.
+- **SC-027**: 95% of URL paste inputs complete proxy download and display local preview within 5 seconds for images under 5 MB on baseline network.
+- **SC-028**: 100% of compare reveal animations stop at 50% center position and remain user-draggable in integration tests.
+- **SC-029**: 100% of workbench flows have all primary action buttons (select/process/download) within the stage floating toolbar in visual regression tests.

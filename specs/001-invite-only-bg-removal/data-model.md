@@ -14,12 +14,14 @@
 - `email` (string, unique, lowercase)
 - `email_verified_at` (datetime, nullable)
 - `role` (`user` | `admin`)
+- `account_status` (`active` | `suspended`, default `active` — admin-controlled account suspension; distinct from `deactivated_at` which covers deletion)
 - `deactivated_at` (datetime, nullable — set when account deletion request is accepted)
 - `created_at` (datetime)
 - `updated_at` (datetime)
 
 **Indexes**:
 - UNIQUE on `email`
+- INDEX on `account_status` (for middleware fast-path rejection of suspended users)
 
 **Lifecycle note**: Account erasure is asynchronous. On deletion request, user is deactivated first; a background erasure job permanently deletes user-linked metadata and objects within 30 days.
 
@@ -38,6 +40,8 @@
 - INDEX on `created_by_user_id`
 
 **Note**: An invite code is considered valid when: `revoked_at IS NULL AND used_count < max_uses AND (expires_at IS NULL OR expires_at > NOW())`. The previous `active` boolean was redundant with `expires_at` and `revoked_at`.
+
+**Concurrency**: Consumption MUST use atomic conditional update: `UPDATE invite_codes SET used_count = used_count + 1 WHERE id = ? AND used_count < max_uses AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > datetime('now'))`. The application MUST check affected rows = 1; if 0, the invite is exhausted or invalid.
 
 ## InviteRedemption
 - `id` (string/uuid, PK)
@@ -63,6 +67,7 @@
 **Indexes**:
 - UNIQUE on `token_hash`
 - INDEX on `email, purpose, used_at` (for finding unused tokens by email)
+- INDEX on `expires_at` (for expired token cleanup queries)
 
 ## Subscription
 - `id` (string/uuid, PK)
@@ -193,3 +198,8 @@
 10. `Subscription.manual_plan_expires_at` must only be set when `provider = manual` and `plan = pro`.
 11. Effective entitlement precedence is deterministic: admin forced-pro > active Stripe pro > unexpired manual pro grant > free.
 12. When Stripe runtime configuration is disabled, plan changes are admin-managed and Stripe webhook events are ignored safely.
+13. `InviteCode.used_count` increment MUST be atomic (conditional UPDATE with `WHERE used_count < max_uses`) to prevent race conditions; application MUST NOT use separate SELECT-then-UPDATE.
+14. `DailyUsage.successful_count` increment MUST be atomic (INSERT ... ON CONFLICT UPDATE with conditional check) to prevent TOCTOU quota bypass under concurrent requests.
+15. `BillingEventLog.provider_event_id` MUST be checked before any Stripe webhook processing; duplicate events MUST be inserted as `ignored` status without mutating subscription state.
+16. A user with `account_status = suspended` MUST be denied at auth middleware regardless of valid JWT session; suspended status takes immediate effect.
+17. R2 object deletion failures MUST be recoverable via a reconciliation mechanism; DB soft-delete and R2 delete are not transactional and partial failure MUST NOT leave permanently orphaned objects.

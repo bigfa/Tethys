@@ -106,6 +106,26 @@ description: "Task list for feature 001 implementation"
 - [ ] T083 [US2A] Integrate upload selector into the shared display stage so clicking/tapping preview opens file picker in `/Users/rich/Projects/Tethys/app/components/uploader/HomeUploadWorkbench.tsx`
 - [ ] T084 [US2A] Add integration test for stage-click upload trigger and keyboard accessibility in `/Users/rich/Projects/Tethys/tests/integration/ui.stage-click-upload.test.ts`
 
+### Phase 4A+ — UI Interaction Polish (Compare, Toolbar, URL Proxy)
+
+**Goal**: Fix compare interaction to produce visible before/after contrast, move all action buttons into a stage-overlaying floating toolbar, and make URL paste auto-download via server proxy with loading state. Merge the two workbench cards into one.
+
+**Independent Test**: After processing, dragging the on-image split line shows original (with background) on left and result (no background) on right with obvious visual contrast. All action buttons (select/process/download) are inside the stage overlay. Pasting a URL shows a loading spinner on stage, then auto-displays the downloaded preview.
+
+- [ ] T110 [US2A+] Invert CompareReveal layer order: base = output (result), overlay with clip-path = original; update clip-path direction accordingly in `/Users/rich/Projects/Tethys/app/components/preview/CompareReveal.tsx`
+- [ ] T111 [US2A+] Replace range slider with pointer-event driven on-image drag: add `onPointerDown`/`onPointerMove`/`onPointerUp` with `setPointerCapture` on the compare container, calculate percentage from `clientX` relative to container bounds, clamp to 0–100% in `/Users/rich/Projects/Tethys/app/components/preview/CompareReveal.tsx`
+- [ ] T112 [US2A+] Add circular drag handle (grip icon) on the split divider line, minimum 44x44 px hit area, styled with backdrop blur in `/Users/rich/Projects/Tethys/app/components/preview/CompareReveal.tsx` and `/Users/rich/Projects/Tethys/app/globals.css`
+- [ ] T113 [US2A+] Change reveal animation target: sweep split line from right edge (100%) to center (50%), cancel animation on user drag in `/Users/rich/Projects/Tethys/app/components/preview/CompareReveal.tsx`
+- [ ] T114 [US2A+] Build floating toolbar component: `position: absolute` bottom of stage, `backdrop-filter: blur(8px)` + semi-transparent background, context-sensitive button set based on stage state (empty/preview/processing/result) in `/Users/rich/Projects/Tethys/app/components/uploader/StageToolbar.tsx` and `/Users/rich/Projects/Tethys/app/globals.css`
+- [ ] T115 [US2A+] Move action buttons (select image, process, download) from Upload card into StageToolbar; remove redundant buttons from HomeUploadWorkbench in `/Users/rich/Projects/Tethys/app/components/uploader/HomeUploadWorkbench.tsx`
+- [ ] T116 [US2A+] Implement image proxy endpoint `GET /api/images/proxy?url=` that fetches remote image, validates content type + size, applies SSRF protections (reuse url-ingest logic), and returns image blob in `/Users/rich/Projects/Tethys/app/api/images/proxy/route.ts`
+- [ ] T117 [US2A+] Refactor URL paste flow: on paste/input, call proxy endpoint, show loading spinner overlay on stage during fetch, convert response blob to `URL.createObjectURL`, set as local preview in `/Users/rich/Projects/Tethys/app/components/uploader/HomeUploadWorkbench.tsx`
+- [ ] T118 [US2A+] Add stage loading state UI (spinner or skeleton overlay) for URL proxy download in `/Users/rich/Projects/Tethys/app/components/uploader/HomeUploadWorkbench.tsx` and `/Users/rich/Projects/Tethys/app/globals.css`
+- [ ] T119 [US2A+] Merge "Preview & Result" and "Upload" cards into one self-contained workbench card; move URL input inline below stage or into collapsible toolbar entry in `/Users/rich/Projects/Tethys/app/components/uploader/HomeUploadWorkbench.tsx`
+- [ ] T120 [US2A+] Remove old `<input type="range">` compare slider and related label from CompareReveal in `/Users/rich/Projects/Tethys/app/components/preview/CompareReveal.tsx`
+- [ ] T121 [US2A+] Add unit tests for image proxy endpoint (valid image, SSRF rejection, oversized, wrong content type) in `/Users/rich/Projects/Tethys/tests/unit/images.proxy.test.ts`
+- [ ] T122 [US2A+] Add integration tests for on-image drag compare, floating toolbar state transitions, and URL auto-download flow in `/Users/rich/Projects/Tethys/tests/integration/ui.compare-toolbar-urlproxy.test.ts`
+
 **Checkpoint**: Homepage/login-state behavior and upload UX reach production quality baseline.
 
 ---
@@ -183,6 +203,39 @@ description: "Task list for feature 001 implementation"
 - [ ] T054 Add E2E smoke tests for core journeys in `/Users/rich/Projects/Tethys/tests/e2e/`
 - [ ] T055 Document ops runbook and rollout checklist in `/Users/rich/Projects/Tethys/docs/runbook.md`
 
+## Phase 8: Code Review Fixes (Blocking: before production)
+
+**Goal**: Address critical and high-severity issues identified during code review. These fixes ensure correctness, security, and data integrity.
+
+**Prerequisite**: Relevant Phase 2-6 tasks for each affected file must be complete first.
+
+### Critical
+
+- [ ] T094 [FIX] Add atomic invite consumption: replace SELECT+UPDATE in `consumeInvite()` with conditional `UPDATE ... WHERE used_count < max_uses` and check affected rows in `/Users/rich/Projects/Tethys/lib/store/store.ts` — Fixes: race condition allowing over-redemption (FR-058, Invariant 13)
+- [ ] T095 [FIX] Add atomic quota increment: replace SELECT+UPDATE in `incrementDailyUsage()` with `INSERT ... ON CONFLICT UPDATE` using conditional check in `/Users/rich/Projects/Tethys/lib/store/store.ts` — Fixes: TOCTOU race allowing >10 free jobs/day (FR-058, Invariant 14)
+- [ ] T096 [FIX] Wire BillingEventLog idempotency check into Stripe webhook handler: insert-or-ignore by `provider_event_id` before processing in `/Users/rich/Projects/Tethys/lib/billing/stripe-sync.ts` — Fixes: duplicate webhook events cause double state mutations (FR-059, Invariant 15)
+- [ ] T097 [FIX] Add `account_status` column (`active`|`suspended`, default `active`) to users table in schema and migration in `/Users/rich/Projects/Tethys/db/schema.ts` and `/Users/rich/Projects/Tethys/db/migrations/` — Fixes: FR-060 requires persisted suspension state but field is missing from DB
+
+### High
+
+- [ ] T098 [FIX] Add constant-time response to request-link: always enqueue email task (noop for non-existent users) to eliminate timing side-channel in `/Users/rich/Projects/Tethys/app/api/auth/request-link/route.ts` — Fixes: timing attack leaks email registration status (FR-061)
+- [ ] T099 [FIX] Enforce fair-use soft thresholds: implement actual deprioritization/delay in queue consumer when paid user exceeds burst/daily limits in `/Users/rich/Projects/Tethys/lib/quota/check-quota.ts` and `/Users/rich/Projects/Tethys/lib/queues/consumers/handle-process-message.ts` — Fixes: `softQueued` flag computed but never acted upon (FR-062)
+- [ ] T100 [FIX] Remove stale `plan` field from session JWT; refactor entitlement checks to resolve plan from DB on each request in `/Users/rich/Projects/Tethys/lib/auth/session.ts` and `/Users/rich/Projects/Tethys/lib/billing/entitlements.ts` — Fixes: JWT plan becomes stale during 7-day token lifetime (FR-065)
+- [ ] T101 [FIX] Return distinct grace state (`plan: "pro"`, `isGraceMode: true`) instead of `plan: "free"` during grace period in `/Users/rich/Projects/Tethys/lib/billing/entitlements.ts` — Fixes: grace period semantically indistinguishable from free-tier downgrade (FR-066)
+- [ ] T102 [FIX] Add SSRF protection to URL ingest: validate resolved IPs against private/loopback/link-local ranges, limit redirect hops to 3 in `/Users/rich/Projects/Tethys/lib/input/url-ingest.ts` — Fixes: fetch with `redirect: "follow"` follows to internal IPs (FR-063)
+- [ ] T103 [FIX] Add R2 orphan reconciliation: retry failed R2 deletes via scheduled cleanup job or retry queue in `/Users/rich/Projects/Tethys/lib/storage/history-store.ts` — Fixes: R2 delete failure after DB soft-delete leaves unreachable objects (FR-064)
+- [ ] T104 [FIX] Add suspended-user middleware check: verify `account_status = active` in auth middleware and reject suspended users regardless of valid JWT in `/Users/rich/Projects/Tethys/middleware.ts` — Fixes: suspended users can still access system until JWT expires (FR-067)
+- [ ] T105 [FIX] Normalize IP extraction in verify-link: use shared `getClientIp()` helper instead of hardcoded `cf-connecting-ip` in `/Users/rich/Projects/Tethys/app/api/auth/verify-link/route.ts` — Fixes: inconsistent IP extraction across auth endpoints
+
+### Tests for Phase 8
+
+- [ ] T106 [FIX] Add concurrency tests for invite consumption and quota increment race conditions in `/Users/rich/Projects/Tethys/tests/integration/concurrency.invite-quota.test.ts`
+- [ ] T107 [FIX] Add Stripe webhook idempotency replay tests in `/Users/rich/Projects/Tethys/tests/integration/billing.webhook-idempotency.test.ts` (extend existing T049)
+- [ ] T108 [FIX] Add SSRF protection tests for URL ingest in `/Users/rich/Projects/Tethys/tests/unit/url-ingest.ssrf.test.ts`
+- [ ] T109 [FIX] Add suspended-user session rejection tests in `/Users/rich/Projects/Tethys/tests/integration/auth.suspended-user.test.ts`
+
+---
+
 ## Dependencies & Execution Order
 
 1. Phase 1 must complete before Phase 2.
@@ -193,3 +246,4 @@ description: "Task list for feature 001 implementation"
 6. US5 depends on foundational auth + processing endpoints (US1/US2) and can run in parallel with late US3 work.
 7. US4 depends on billing primitives and can overlap late US3/US5 work; admin user-management tasks (T073-T076, T080-T089) additionally depend on US1 role/auth foundations.
 8. Phase 7 runs after all required stories are complete.
+9. Phase 8 (Code Review Fixes) MUST complete before production deployment. Individual tasks depend on the Phase 2-6 tasks that created the affected files. T094-T097 (critical) should be prioritized over T098-T105 (high).

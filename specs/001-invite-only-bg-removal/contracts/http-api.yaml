@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Tethys HTTP API (Feature 001)
-  version: 0.2.0
+  version: 0.3.0
   description: Invite-only background removal SaaS with free and paid tiers.
 
 servers:
@@ -255,6 +255,71 @@ paths:
                 $ref: '#/components/schemas/Error'
         '413':
           description: Payload too large (> 10 MB)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/images/proxy:
+    get:
+      summary: Proxy-fetch a remote image for client-side preview
+      description: |
+        Fetches a remote image URL server-side, validates content type (JPEG/PNG/WebP)
+        and size (max 10 MB), applies SSRF protections (block private/loopback IPs,
+        limit redirects), and returns the raw image blob. Used by the client to
+        safely preview pasted URLs without CORS issues.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: url
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uri
+          description: The remote image URL to fetch
+      responses:
+        '200':
+          description: Image blob returned with original content type
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: Missing or invalid URL, unsupported content type, or SSRF blocked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Remote image exceeds 10 MB size limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Remote URL unreachable, timed out, or returned non-image content
           content:
             application/json:
               schema:

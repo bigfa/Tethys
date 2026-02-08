@@ -68,6 +68,7 @@ app/
 │   ├── auth/verify-link/route.ts       # Magic link verification
 │   ├── invites/route.ts                # Invite create (POST) + revoke (DELETE)
 │   ├── images/process/route.ts         # Background removal endpoint (enqueue-only)
+│   ├── images/proxy/route.ts          # Image proxy for URL preview (fetch + validate + return blob)
 │   ├── history/route.ts                # History list (GET)
 │   ├── history/[itemId]/route.ts       # History delete (DELETE)
 │   ├── admin/users/route.ts            # Admin user list/search/filter
@@ -77,7 +78,8 @@ app/
 └── components/
     ├── error-states/                   # Shared error UI components
     ├── uploader/                       # Homepage workbench (picker/drop/paste/url + unified top display stage)
-    └── preview/                        # Processing + compare animation components
+    │   └── StageToolbar.tsx            # Floating action toolbar overlay for display stage
+    └── preview/                        # Processing + compare animation components (on-image drag split)
 
 middleware.ts                           # Auth middleware for protected route groups
 

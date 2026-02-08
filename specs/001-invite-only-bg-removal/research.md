@@ -83,3 +83,24 @@
 ### Q3: Organization/team accounts
 - **Decision**: **Deferred to v2**. V1 supports individual accounts only.
 - **Reason**: Adds significant complexity (roles within teams, shared billing, shared history). Not needed for initial controlled rollout. Can be added later without breaking the individual account model.
+
+### Q4: Concurrency control for invite consumption and quota enforcement
+- **Decision**: Use atomic conditional SQL (single `UPDATE ... WHERE` with affected-rows check) rather than application-level SELECT-then-UPDATE or D1 explicit transactions.
+- **Reason**: D1 transaction support is limited and adds complexity. Conditional atomic UPDATE is simpler, sufficient for the write patterns involved (single-row increment with guard), and naturally prevents TOCTOU races. For invite consumption: `UPDATE invite_codes SET used_count = used_count + 1 WHERE id = ? AND used_count < max_uses ...` with affected-rows = 1 check. For quota: `INSERT ... ON CONFLICT(user_id, usage_date) DO UPDATE SET successful_count = successful_count + 1 WHERE successful_count < 10`.
+- **Alternatives considered**:
+  - D1 explicit transactions (`BEGIN`/`COMMIT`): More flexible but adds complexity and may have performance implications on D1; overkill for single-row atomic updates.
+  - Application-level optimistic locking (version column): Adds schema complexity and retry logic; not needed when conditional SQL suffices.
+
+### Q5: Stripe webhook idempotency enforcement
+- **Decision**: Use `BillingEventLog` table with `UNIQUE(provider_event_id)` and insert-or-ignore pattern. Check for existing record before processing; if already present, return early without mutating subscription state.
+- **Reason**: The table and unique constraint already exist in the data model but are not wired into the webhook handler code. This is the simplest correct approach: single INSERT attempt, check result, skip if duplicate.
+- **Alternatives considered**:
+  - Stripe-level idempotency (rely on Stripe not redelivering): Stripe explicitly states webhooks may be delivered multiple times; cannot rely on provider-side dedup.
+  - In-memory dedup cache: Not durable across worker restarts; insufficient for correctness.
+
+### Q6: Grace-period entitlement semantics
+- **Decision**: During grace period, entitlement resolution returns `plan: "pro"` with `isGraceMode: true` (or a distinct `status: "grace"`) rather than downgrading to `plan: "free"`.
+- **Reason**: Returning `plan: "free"` during grace is semantically incorrect — the user still has read-only access to pro history, and the UI needs to render different messaging (e.g., "your history is read-only" vs "upgrade to access history"). A distinct grace state allows the UI and API layers to differentiate between genuinely-free users and grace-period users without ambiguity.
+- **Alternatives considered**:
+  - Return `plan: "free"` with separate `graceUntil` field: Requires every consumer to check two fields; error-prone and already caused confusion in the current implementation.
+  - Return `plan: "grace"` as a new plan tier: Overloads the plan enum with a temporary state; `isGraceMode` flag on the existing pro plan is cleaner.
