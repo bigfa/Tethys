@@ -1,0 +1,140 @@
+# Feature Specification: Invite-Only Background Removal SaaS
+
+**Feature Branch**: `001-invite-only-bg-removal`  
+**Created**: 2026-02-08  
+**Status**: Draft  
+**Input**: User description: "Build an invite-only background removal website with Cloudflare. Free users can remove 10 images/day with no history retention. Paid users have unlimited usage and saved history."
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Invite-Only Email Registration and Login (Priority: P1)
+
+A user can access the product only through an admin-generated invite code and email magic-link authentication.
+
+**Why this priority**: Without secure invite-only access, the product cannot be safely launched for internal/controlled rollout.
+
+**Independent Test**: Generate an invite in admin flow, register with email+invite, receive magic link, click link, and land in authenticated dashboard. Separately, test that an existing user can log in with only their email (no invite code).
+
+**Acceptance Scenarios**:
+
+1. **Given** an active invite code with remaining uses, **When** a new user submits email and invite code, **Then** the system sends a single-use magic link and creates/updates a pending redemption record.
+2. **Given** an existing registered user, **When** they submit only their email (without invite code), **Then** the system sends a magic link for login.
+3. **Given** a valid unexpired magic link token, **When** the user opens the link, **Then** the system creates (or reuses) the user account and issues an authenticated session.
+4. **Given** an invalid, expired, or already-used invite/token, **When** the user attempts registration/login, **Then** the system denies access with non-enumerating generic responses.
+
+---
+
+### User Story 2 - Free Plan Background Removal with Daily Quota (Priority: P1)
+
+A logged-in free user can upload images and remove backgrounds, limited to 10 successful outputs per calendar day, with no retained history.
+
+**Why this priority**: This is the core product value and the baseline cost-control model.
+
+**Independent Test**: As a free account, upload 11 valid images on the same day and verify that the first 10 succeed, the 11th is blocked, and no history list is persisted.
+
+**Acceptance Scenarios**:
+
+1. **Given** a free user with remaining quota, **When** they upload a valid image, **Then** the system returns a transparent PNG result.
+2. **Given** a free user with 0 remaining quota for the day, **When** they submit another image, **Then** the system blocks processing and shows upgrade guidance.
+3. **Given** a processed free-user image, **When** processing completes, **Then** result delivery is available for immediate download but not saved in persistent history.
+
+---
+
+### User Story 3 - Paid Plan Unlimited Processing and History (Priority: P2)
+
+A paid user can process unlimited images (fair-use) and view/download/delete historical files.
+
+**Why this priority**: Paid plan capabilities are required for monetization and long-term user retention.
+
+**Independent Test**: Upgrade a user to paid, process multiple images, verify unlimited processing behavior, and confirm history list/download/delete functionality.
+
+**Acceptance Scenarios**:
+
+1. **Given** a paid user, **When** they process images repeatedly, **Then** daily free-tier caps are not applied.
+2. **Given** a paid user has completed jobs, **When** they open history, **Then** they can see metadata and securely access/download assets.
+3. **Given** a paid user deletes a history item, **When** deletion succeeds, **Then** associated metadata and object access are revoked.
+
+---
+
+### User Story 4 - Billing and Admin Controls (Priority: P3)
+
+Admin can issue/revoke invite codes, and subscription status is synchronized from payment webhooks.
+
+**Why this priority**: Operational control and reliable billing state are necessary for production operations.
+
+**Independent Test**: Create/revoke invite codes as admin and simulate payment webhook transitions (active, canceled, past_due) to verify entitlement updates.
+
+**Acceptance Scenarios**:
+
+1. **Given** an admin user, **When** they create an invite code with expiry and max uses, **Then** the code becomes available immediately for registration.
+2. **Given** a verified billing webhook event, **When** subscription status changes, **Then** entitlement (free vs paid) updates within one minute.
+
+### Edge Cases
+
+- Invite code submitted concurrently by two users when only one use remains.
+- Email magic link clicked twice or after expiry.
+- Free quota boundary at UTC day rollover.
+- Image upload unsupported format, oversized file, or corrupted bytes.
+- Cloudflare Images transformation failure or upstream rate limit.
+- Paid subscription canceled during active session.
+- History object exists in metadata but R2 object missing (partial failure recovery).
+- Paid user downgrades to free mid-session: history becomes read-only, new processing uses free quota.
+- Account deletion requested while async jobs are still processing.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: System MUST support email-based magic-link authentication; password login is out of scope.
+- **FR-002**: System MUST require a valid admin-generated invite code for first-time registration.
+- **FR-003**: System MUST allow admin to create invite codes with configurable expiry and max uses.
+- **FR-004**: System MUST allow admin to deactivate invite codes.
+- **FR-005**: System MUST store invite codes and auth tokens as hashes, not plaintext.
+- **FR-006**: System MUST enforce single-use, short-lived magic-link tokens.
+- **FR-007**: System MUST process uploaded images using the configured background segmentation service and produce downloadable transparent PNG output.
+- **FR-008**: System MUST validate upload type and size before processing.
+- **FR-009**: Free users MUST be limited to 10 successful background removals per calendar day.
+- **FR-010**: System MUST show free users their remaining daily quota before and after each successful process.
+- **FR-011**: Free-user outputs MUST NOT be persisted as account history records.
+- **FR-012**: Paid users MUST not be subject to the free-tier daily cap; fair-use controls MAY queue or delay requests but MUST NOT enforce a public hard daily cutoff for non-abusive use.
+- **FR-013**: Paid-user processed assets MUST be stored and listed in account history.
+- **FR-014**: Paid users MUST be able to download and delete their own history items.
+- **FR-015**: Users MUST NOT access other users' history objects or metadata.
+- **FR-016**: System MUST maintain subscription state from payment webhook events.
+- **FR-017**: System MUST downgrade entitlements when subscription is not active, with configurable grace policy.
+- **FR-018**: System MUST expose admin-only invite management endpoints/pages.
+- **FR-019**: System MUST apply rate limiting to registration, login, and processing endpoints.
+- **FR-020**: System MUST capture structured audit logs for auth, invite, quota, billing, and processing events.
+- **FR-021**: System MUST provide deterministic processing status states (`queued`, `processing`, `succeeded`, `failed`) for each job.
+- **FR-022**: System MUST provide user-facing error messages that do not leak security-sensitive details.
+- **FR-023**: Paid-user history MUST be retained by default until user-initiated deletion (or admin policy enforcement).
+- **FR-024**: System MUST implement operator-configurable fair-use protections for paid users (for example, burst throttling and abuse detection) without imposing a public daily cap.
+- **FR-025**: System MUST NOT require an invite code for returning users to log in; invite code is only required for first-time registration.
+- **FR-026**: When a paid user's subscription becomes inactive, system MUST retain their history for a configurable grace period (default 30 days) before marking it for cleanup. During grace, history is read-only (viewable but not downloadable).
+- **FR-027**: System MUST allow authenticated users to request deletion of their account and all associated data within 30 days (data erasure).
+- **FR-028**: Authentication responses for login and registration MUST be indistinguishable to prevent email enumeration attacks.
+
+### Key Entities *(include if feature involves data)*
+
+- **User**: Account identity keyed by email, with role (`user`/`admin`) and entitlement snapshot.
+- **InviteCode**: Admin-issued registration code with hash, status, expiry, and usage counters.
+- **InviteRedemption**: Audit record linking invite usage to email/user/time/IP.
+- **AuthToken**: Single-use magic-link token hash with expiry and consumption status.
+- **Subscription**: Billing state record (plan, status, renewal/cancel timestamps, provider IDs).
+- **DailyUsage**: Per-user per-day successful processing counter for free-plan enforcement.
+- **AssetJob**: Image processing job state and output metadata.
+- **AssetHistoryItem**: Paid-only persisted file metadata and object keys for retrieval and deletion.
+- **AccountDeletionRequest**: User-initiated erasure request with processing state and deadline tracking.
+- **ErasureJob**: Background job record that executes irreversible data deletion across metadata and objects.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: 95% of first-time registration flows (email + invite) complete within 2 minutes from submit to authenticated session.
+- **SC-002**: 100% of free accounts are blocked on the 11th successful request within the same calendar day.
+- **SC-003**: 95% of valid image jobs <= 10 MB complete with downloadable output in under 20 seconds.
+- **SC-004**: 100% of paid-user history items are access-controlled to the owning account in authorization tests.
+- **SC-005**: Subscription webhook changes are reflected in entitlement checks within 60 seconds.
+- **SC-006**: At least 90% of first-time users can upload and download one processed image without support intervention.
+- **SC-007**: 95% of returning-user login flows (email-only magic link) complete within 60 seconds from submit to authenticated session.

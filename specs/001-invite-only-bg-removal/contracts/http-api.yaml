@@ -1,0 +1,479 @@
+openapi: 3.0.3
+info:
+  title: Tethys HTTP API (Feature 001)
+  version: 0.2.0
+  description: Invite-only background removal SaaS with free and paid tiers.
+
+servers:
+  - url: https://example.com
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __session
+      description: Authenticated session cookie (httpOnly, secure, sameSite=lax)
+    stripeSignature:
+      type: apiKey
+      in: header
+      name: Stripe-Signature
+      description: Stripe webhook signature for event verification
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Machine-readable error code
+            message:
+              type: string
+              description: Human-readable error message (never leaks internal details)
+
+    ProcessingResult:
+      type: object
+      required: [jobId, status]
+      properties:
+        jobId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [queued, processing, succeeded, failed]
+        downloadUrl:
+          type: string
+          format: uri
+          description: Temporary signed URL for downloading the result (present when succeeded)
+        quota:
+          type: object
+          properties:
+            used:
+              type: integer
+            remaining:
+              type: integer
+              description: Remaining daily quota (-1 for paid users indicating unlimited)
+
+    HistoryItem:
+      type: object
+      required: [id, jobId, createdAt, downloadAllowed]
+      properties:
+        id:
+          type: string
+          format: uuid
+        jobId:
+          type: string
+          format: uuid
+        originalUrl:
+          type: string
+          format: uri
+        outputUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: Null when the user is in read-only grace mode.
+        downloadAllowed:
+          type: boolean
+          description: False when subscription is inactive but still in grace period.
+        createdAt:
+          type: string
+          format: date-time
+
+    HistoryList:
+      type: object
+      required: [items, cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/HistoryItem'
+        cursor:
+          type: string
+          nullable: true
+          description: Opaque cursor for next page. Null when no more results.
+
+    InviteResponse:
+      type: object
+      required: [code, expiresAt, maxUses]
+      properties:
+        code:
+          type: string
+          description: The plaintext invite code (shown only once at creation time)
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+        maxUses:
+          type: integer
+
+    SessionResponse:
+      type: object
+      required: [userId, email, plan]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        plan:
+          type: string
+          enum: [free, pro]
+
+paths:
+  /api/auth/request-link:
+    post:
+      summary: Request magic-link email for login or registration
+      description: |
+        For existing users, only `email` is required.
+        For new users, `inviteCode` is also required to complete registration.
+        The system determines whether the email belongs to an existing account
+        and behaves accordingly. Response is always 200 to prevent email enumeration.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+                inviteCode:
+                  type: string
+                  description: Required only for first-time registration. Ignored for existing users.
+      responses:
+        '200':
+          description: >
+            Link accepted for delivery. Always returns 200 regardless of
+            whether the email exists to prevent enumeration.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: If this email is registered or the invite code is valid, you will receive a magic link.
+        '400':
+          description: Malformed request (missing email, invalid format)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/auth/verify-link:
+    post:
+      summary: Verify magic-link token and create session
+      description: |
+        Consumes a single-use magic-link token. On success, sets an httpOnly
+        session cookie and returns user info. Token is invalidated after first use.
+        This endpoint is typically called by a web page opened from the email
+        link (for example: `/auth/verify?token=...`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+      responses:
+        '200':
+          description: Authenticated — session cookie set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '400':
+          description: Invalid, expired, or already-used token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/images/process:
+    post:
+      summary: Process image background removal
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image:
+                  type: string
+                  format: binary
+                  description: Image file (JPEG, PNG, WebP). Max 10 MB.
+      responses:
+        '200':
+          description: Job accepted and completed (or queued)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcessingResult'
+        '400':
+          description: Invalid file type or corrupted image
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '402':
+          description: Free quota exhausted — upgrade required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Payload too large (> 10 MB)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/history:
+    get:
+      summary: List paid-user history items (paginated)
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+          description: Opaque pagination cursor from a previous response
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          description: Number of items per page
+      responses:
+        '200':
+          description: Paginated history list (download URLs omitted during read-only grace mode)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryList'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Not entitled (free-tier user)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/history/{itemId}:
+    delete:
+      summary: Delete a history item and its associated R2 objects
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Item deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: boolean
+                    example: true
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Item does not belong to the authenticated user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Item not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/invites:
+    post:
+      summary: Create invite code (admin only)
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [maxUses]
+              properties:
+                maxUses:
+                  type: integer
+                  minimum: 1
+                expiresAt:
+                  type: string
+                  format: date-time
+                  description: Optional expiry. If omitted, code does not expire.
+      responses:
+        '201':
+          description: Invite created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InviteResponse'
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Admin role required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    delete:
+      summary: Revoke an invite code (admin only)
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [inviteCodeId]
+              properties:
+                inviteCodeId:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Invite revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  revoked:
+                    type: boolean
+                    example: true
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Admin role required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Invite code not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/account:
+    delete:
+      summary: Request account deletion and data erasure
+      security:
+        - sessionCookie: []
+      description: |
+        Creates an asynchronous erasure request. The account is deactivated
+        immediately and all associated data is permanently deleted within 30 days.
+      responses:
+        '202':
+          description: Deletion request accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accepted, deletionDeadline]
+                properties:
+                  accepted:
+                    type: boolean
+                    example: true
+                  deletionDeadline:
+                    type: string
+                    format: date-time
+        '401':
+          description: Not authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/webhooks/stripe:
+    post:
+      summary: Receive Stripe subscription events
+      security:
+        - stripeSignature: []
+      description: |
+        Verifies Stripe-Signature header, deduplicates via BillingEventLog,
+        and updates subscription/entitlement state. Processes events:
+        customer.subscription.created, customer.subscription.updated,
+        customer.subscription.deleted, invoice.payment_succeeded,
+        invoice.payment_failed.
+      responses:
+        '200':
+          description: Event processed or already seen (idempotent)
+        '400':
+          description: Invalid signature or malformed payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'

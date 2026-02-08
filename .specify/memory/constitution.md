@@ -1,50 +1,41 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+# Tethys Constitution
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Spec-First Delivery
+All meaningful product work MUST start from a spec in `specs/<feature>/`. `spec.md`, `plan.md`, and `tasks.md` must exist before implementation begins.
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+### II. Cost Is a Product Requirement
+Cloudflare usage cost MUST be treated as a first-class constraint. Every feature must define quota behavior, caching strategy, and abuse limits before rollout.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+### III. Secure-by-Default Access Control
+Authentication and invitation flows MUST be safe by default: single-use tokens, short token expiry, hashed secrets at rest, server-side verification, and strict authorization checks.
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+### IV. Observable and Auditable Operations
+Critical actions (invite generation, invite redemption, login token validation, quota checks, billing state transitions, image job failures) MUST produce structured logs and traceable identifiers.
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+### V. Incremental, Reversible Releases
+Features MUST be deliverable in independent slices (MVP first), guarded by feature flags where needed, and reversible without destructive data operations.
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+## Product and Platform Constraints
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+- Primary app framework: Next.js (App Router, TypeScript).
+- Target deployment: Cloudflare (Workers/Pages), with D1, R2, Images, and optional Queues.
+- Core business policy:
+  - Free plan: 10 images/day, no history retention.
+  - Paid plan: unlimited usage under fair-use policy, with history retention.
+- Abuse protection is mandatory on public write endpoints (rate limit and bot mitigation).
+- Payment state is source-of-truth from webhook-confirmed subscription events.
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+## Workflow and Quality Gates
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+- `spec.md` must define user stories, acceptance scenarios, explicit requirements, and measurable success criteria.
+- `plan.md` must document architecture, constraints, and concrete project structure.
+- `tasks.md` must map tasks to user stories and preserve independent testability by story.
+- Implementation pull requests must reference task IDs from `tasks.md`.
+- Any exception to this constitution requires explicit justification in the feature's plan complexity section.
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
+This constitution supersedes ad-hoc process decisions for Tethys. Amendments require an updated version, rationale, and migration note in the commit message.
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
-
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+**Version**: 1.0.0 | **Ratified**: 2026-02-08 | **Last Amended**: 2026-02-08
