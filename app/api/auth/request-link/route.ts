@@ -2,6 +2,7 @@ export const runtime = "edge";
 
 import { z } from "zod";
 
+import { sendMagicLinkEmail } from "@/lib/email/send-magic-link";
 import { getEnv } from "@/lib/env";
 import { errorResponse, jsonResponse } from "@/lib/http";
 import { logger } from "@/lib/observability/logger";
@@ -20,6 +21,42 @@ const requestSchema = z.object({
 
 const GENERIC_MESSAGE =
   "If this email is registered or the invite code is valid, you will receive a magic link.";
+
+async function deliverMagicLink(email: string, token: string) {
+  const env = getEnv();
+  const verifyUrl = `${env.APP_BASE_URL}/verify?token=${token}`;
+  const delivery = await sendMagicLinkEmail({
+    toEmail: email,
+    magicLink: verifyUrl,
+    expiryMinutes: env.MAGIC_LINK_EXPIRY_MINUTES
+  });
+
+  if (delivery.status === "sent") {
+    logger.info("magic_link_email_sent", {
+      email,
+      providerMessageId: delivery.providerMessageId
+    });
+    return;
+  }
+
+  if (delivery.status === "skipped") {
+    logger.warn("magic_link_email_skipped", {
+      email,
+      reason: delivery.reason
+    });
+    logger.info("magic_link_dev_url", {
+      email,
+      url: verifyUrl
+    });
+    return;
+  }
+
+  logger.error("magic_link_email_failed", {
+    email,
+    reason: delivery.reason,
+    statusCode: delivery.statusCode
+  });
+}
 
 export async function POST(request: Request) {
   const ip = getClientIp(request);
@@ -51,10 +88,7 @@ export async function POST(request: Request) {
   if (existingUser) {
     const token = await issueMagicLinkToken(email, getEnv().MAGIC_LINK_EXPIRY_MINUTES);
     logger.info("magic_link_issued_existing_user", { email, ip });
-    logger.info("magic_link_dev_url", {
-      email,
-      url: `${getEnv().APP_BASE_URL}/verify?token=${token}`
-    });
+    await deliverMagicLink(email, token);
 
     return jsonResponse({ message: GENERIC_MESSAGE });
   }
@@ -68,10 +102,7 @@ export async function POST(request: Request) {
         invite.id
       );
       logger.info("magic_link_issued_new_user", { email, ip, inviteId: invite.id });
-      logger.info("magic_link_dev_url", {
-        email,
-        url: `${getEnv().APP_BASE_URL}/verify?token=${token}`
-      });
+      await deliverMagicLink(email, token);
     }
   }
 
