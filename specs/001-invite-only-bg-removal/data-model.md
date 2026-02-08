@@ -21,7 +21,8 @@
 
 **Indexes**:
 - UNIQUE on `email`
-- INDEX on `account_status` (for middleware fast-path rejection of suspended users)
+
+**Note on `account_status`**: No dedicated index — only two possible values (`active`/`suspended`) with extreme skew toward `active`. Middleware checks suspension via PK lookup (`user_id` from JWT), not by scanning the `account_status` column.
 
 **Lifecycle note**: Account erasure is asynchronous. On deletion request, user is deactivated first; a background erasure job permanently deletes user-linked metadata and objects within 30 days.
 

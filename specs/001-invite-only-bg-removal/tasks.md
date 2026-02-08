@@ -112,21 +112,17 @@ description: "Task list for feature 001 implementation"
 
 **Independent Test**: After processing, dragging the on-image split line shows original (with background) on left and result (no background) on right with obvious visual contrast. All action buttons (select/process/download) are inside the stage overlay. Pasting a URL shows a loading spinner on stage, then auto-displays the downloaded preview.
 
-- [ ] T110 [US2A+] Invert CompareReveal layer order: base = output (result), overlay with clip-path = original; update clip-path direction accordingly in `/Users/rich/Projects/Tethys/app/components/preview/CompareReveal.tsx`
-- [ ] T111 [US2A+] Replace range slider with pointer-event driven on-image drag: add `onPointerDown`/`onPointerMove`/`onPointerUp` with `setPointerCapture` on the compare container, calculate percentage from `clientX` relative to container bounds, clamp to 0–100% in `/Users/rich/Projects/Tethys/app/components/preview/CompareReveal.tsx`
-- [ ] T112 [US2A+] Add circular drag handle (grip icon) on the split divider line, minimum 44x44 px hit area, styled with backdrop blur in `/Users/rich/Projects/Tethys/app/components/preview/CompareReveal.tsx` and `/Users/rich/Projects/Tethys/app/globals.css`
-- [ ] T113 [US2A+] Change reveal animation target: sweep split line from right edge (100%) to center (50%), cancel animation on user drag in `/Users/rich/Projects/Tethys/app/components/preview/CompareReveal.tsx`
+- [ ] T110 [US2A+] Rewrite CompareReveal compare interaction: (a) invert layer order — base = output, overlay with clip-path = original, clip from right so left = original, right = result; (b) remove `<input type="range">` slider and replace with pointer-event driven on-image drag (`onPointerDown`/`onPointerMove`/`onPointerUp` + `setPointerCapture`, `clientX` relative to container, clamp 0–100%); (c) add circular drag handle (grip icon, min 44x44 px hit area) on the split divider line; (d) change reveal animation target from 0→100% to 100→50% (sweep right-to-center, hold at 50%), cancel animation on user drag — all in `/Users/rich/Projects/Tethys/app/components/preview/CompareReveal.tsx` and `/Users/rich/Projects/Tethys/app/globals.css`
 - [ ] T114 [US2A+] Build floating toolbar component: `position: absolute` bottom of stage, `backdrop-filter: blur(8px)` + semi-transparent background, context-sensitive button set based on stage state (empty/preview/processing/result) in `/Users/rich/Projects/Tethys/app/components/uploader/StageToolbar.tsx` and `/Users/rich/Projects/Tethys/app/globals.css`
 - [ ] T115 [US2A+] Move action buttons (select image, process, download) from Upload card into StageToolbar; remove redundant buttons from HomeUploadWorkbench in `/Users/rich/Projects/Tethys/app/components/uploader/HomeUploadWorkbench.tsx`
-- [ ] T116 [US2A+] Implement image proxy endpoint `GET /api/images/proxy?url=` that fetches remote image, validates content type + size, applies SSRF protections (reuse url-ingest logic), and returns image blob in `/Users/rich/Projects/Tethys/app/api/images/proxy/route.ts`
+- [ ] T116 [US2A+] Implement image proxy endpoint `POST /api/images/proxy` (JSON body `{ "url": "..." }`) that fetches remote image, validates content type + size, applies SSRF protections (reuse url-ingest logic), returns image blob with `Cache-Control: private, no-store`, no session auth required but IP-based rate limiting enforced in `/Users/rich/Projects/Tethys/app/api/images/proxy/route.ts`
 - [ ] T117 [US2A+] Refactor URL paste flow: on paste/input, call proxy endpoint, show loading spinner overlay on stage during fetch, convert response blob to `URL.createObjectURL`, set as local preview in `/Users/rich/Projects/Tethys/app/components/uploader/HomeUploadWorkbench.tsx`
 - [ ] T118 [US2A+] Add stage loading state UI (spinner or skeleton overlay) for URL proxy download in `/Users/rich/Projects/Tethys/app/components/uploader/HomeUploadWorkbench.tsx` and `/Users/rich/Projects/Tethys/app/globals.css`
 - [ ] T119 [US2A+] Merge "Preview & Result" and "Upload" cards into one self-contained workbench card; move URL input inline below stage or into collapsible toolbar entry in `/Users/rich/Projects/Tethys/app/components/uploader/HomeUploadWorkbench.tsx`
-- [ ] T120 [US2A+] Remove old `<input type="range">` compare slider and related label from CompareReveal in `/Users/rich/Projects/Tethys/app/components/preview/CompareReveal.tsx`
-- [ ] T121 [US2A+] Add unit tests for image proxy endpoint (valid image, SSRF rejection, oversized, wrong content type) in `/Users/rich/Projects/Tethys/tests/unit/images.proxy.test.ts`
+- [ ] T121 [US2A+] Add unit tests for image proxy endpoint (valid image, SSRF rejection, oversized, wrong content type, Cache-Control header) in `/Users/rich/Projects/Tethys/tests/unit/images.proxy.test.ts`
 - [ ] T122 [US2A+] Add integration tests for on-image drag compare, floating toolbar state transitions, and URL auto-download flow in `/Users/rich/Projects/Tethys/tests/integration/ui.compare-toolbar-urlproxy.test.ts`
 
-**Checkpoint**: Homepage/login-state behavior and upload UX reach production quality baseline.
+**Checkpoint (Phase 4A + 4A+)**: Homepage/login-state behavior and upload UX (including compare interaction, floating toolbar, and URL proxy preview) reach production quality baseline.
 
 ---
 
@@ -246,4 +242,5 @@ description: "Task list for feature 001 implementation"
 6. US5 depends on foundational auth + processing endpoints (US1/US2) and can run in parallel with late US3 work.
 7. US4 depends on billing primitives and can overlap late US3/US5 work; admin user-management tasks (T073-T076, T080-T089) additionally depend on US1 role/auth foundations.
 8. Phase 7 runs after all required stories are complete.
-9. Phase 8 (Code Review Fixes) MUST complete before production deployment. Individual tasks depend on the Phase 2-6 tasks that created the affected files. T094-T097 (critical) should be prioritized over T098-T105 (high).
+9. Phase 4A+ depends on Phase 4A completion (T110 rewrites CompareReveal from T065; T115/T119 restructure HomeUploadWorkbench from T061/T077). T116 (proxy endpoint) can start independently once Phase 2 is complete.
+10. Phase 8 (Code Review Fixes) MUST complete before production deployment. Individual tasks depend on the Phase 2-6 tasks that created the affected files. T094-T097 (critical) should be prioritized over T098-T105 (high).

@@ -267,26 +267,38 @@ paths:
                 $ref: '#/components/schemas/Error'
 
   /api/images/proxy:
-    get:
+    post:
       summary: Proxy-fetch a remote image for client-side preview
       description: |
         Fetches a remote image URL server-side, validates content type (JPEG/PNG/WebP)
         and size (max 10 MB), applies SSRF protections (block private/loopback IPs,
-        limit redirects), and returns the raw image blob. Used by the client to
-        safely preview pasted URLs without CORS issues.
-      security:
-        - sessionCookie: []
-      parameters:
-        - name: url
-          in: query
-          required: true
-          schema:
-            type: string
-            format: uri
-          description: The remote image URL to fetch
+        limit redirects to 3 hops), and returns the raw image blob with
+        `Cache-Control: private, no-store` to prevent open-proxy caching abuse.
+        Used by the client to safely preview pasted URLs without CORS issues.
+        Uses POST with JSON body to avoid URL length limits on long image URLs.
+        Does NOT require session authentication (supports unauthenticated homepage
+        preview) but enforces IP-based rate limiting.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url:
+                  type: string
+                  format: uri
+                  description: The remote image URL to fetch
       responses:
         '200':
-          description: Image blob returned with original content type
+          description: Image blob returned with original content type and Cache-Control private, no-store
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: private, no-store
           content:
             image/jpeg:
               schema:
@@ -306,12 +318,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-        '401':
-          description: Not authenticated
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
         '413':
           description: Remote image exceeds 10 MB size limit
           content:
@@ -325,7 +331,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: Rate limited
+          description: Rate limited (IP-based)
           content:
             application/json:
               schema:

@@ -86,7 +86,9 @@
 
 ### Q4: Concurrency control for invite consumption and quota enforcement
 - **Decision**: Use atomic conditional SQL (single `UPDATE ... WHERE` with affected-rows check) rather than application-level SELECT-then-UPDATE or D1 explicit transactions.
-- **Reason**: D1 transaction support is limited and adds complexity. Conditional atomic UPDATE is simpler, sufficient for the write patterns involved (single-row increment with guard), and naturally prevents TOCTOU races. For invite consumption: `UPDATE invite_codes SET used_count = used_count + 1 WHERE id = ? AND used_count < max_uses ...` with affected-rows = 1 check. For quota: `INSERT ... ON CONFLICT(user_id, usage_date) DO UPDATE SET successful_count = successful_count + 1 WHERE successful_count < 10`.
+- **Reason**: D1 transaction support is limited and adds complexity. Conditional atomic UPDATE is simpler, sufficient for the write patterns involved (single-row increment with guard), and naturally prevents TOCTOU races.
+  - **Invite consumption SQL**: `UPDATE invite_codes SET used_count = used_count + 1 WHERE id = ? AND used_count < max_uses AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > datetime('now'))` — check `changes() = 1`; if 0, invite is exhausted or invalid.
+  - **Quota increment SQL**: `INSERT INTO daily_usage (id, user_id, usage_date, successful_count, updated_at) VALUES (?, ?, ?, 1, ?) ON CONFLICT(user_id, usage_date) DO UPDATE SET successful_count = successful_count + 1, updated_at = ? WHERE successful_count < 10` — the `WHERE` clause on the `DO UPDATE` filters the *existing* row; if `successful_count` is already >= 10, zero rows are affected and the caller rejects the request.
 - **Alternatives considered**:
   - D1 explicit transactions (`BEGIN`/`COMMIT`): More flexible but adds complexity and may have performance implications on D1; overkill for single-row atomic updates.
   - Application-level optimistic locking (version column): Adds schema complexity and retry logic; not needed when conditional SQL suffices.

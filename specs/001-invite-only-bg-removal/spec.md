@@ -184,8 +184,8 @@ Image processing and outbound email delivery must be executed through queues so 
 - **FR-031**: URL-based upload MUST validate remote content type/size and return actionable errors for invalid or inaccessible URLs.
 - **FR-032**: Free-plan users MUST have browser-local processing history (client-side persistence only) that survives refresh and MUST NOT create server-side paid history records.
 - **FR-033**: Browser-local free history MUST include at minimum timestamp, thumbnail/preview reference, output reference, and quota snapshot at processing time.
-- **FR-034**: ~~Result preview MUST provide a leftward background-removal reveal transition using original image + masked output overlay.~~ Superseded by FR-068/FR-071: layer order inverted and animation target changed to 50%.
-- **FR-035**: ~~Result preview MUST provide user-controlled compare scrubbing (drag/slider) after or during reveal transition.~~ Superseded by FR-069/FR-070: replaced range slider with direct on-image drag split line.
+- **FR-034**: [SUPERSEDED by FR-068/FR-071] Result compare MUST use inverted layer order (base = output, overlay = original) and reveal animation MUST target 50% center position.
+- **FR-035**: [SUPERSEDED by FR-069/FR-070] Result compare MUST use direct on-image drag split line with pointer events, replacing the separate range slider.
 - **FR-036**: UI animation flow MUST respect reduced-motion accessibility settings and provide an immediate static compare fallback.
 - **FR-037**: Homepage (`/`) MUST contain the primary upload/removal workbench so users can start image intake directly from landing.
 - **FR-038**: Uploader MUST render a pre-submit original-image preview immediately after valid input selection (file/drop/paste/url), before any processing API request is sent.
@@ -218,7 +218,7 @@ Image processing and outbound email delivery must be executed through queues so 
 - **FR-065**: Session JWT MUST NOT embed mutable entitlement fields (e.g., `plan`) that become stale during token lifetime. Entitlement resolution MUST query current DB/subscription state on each protected request.
 - **FR-066**: Grace-period entitlement resolution MUST return a semantically distinct grace state (e.g., `plan: "pro"` with `isGraceMode: true` or a dedicated `grace` status) rather than silently downgrading to `plan: "free"`, so UI can render appropriate read-only messaging.
 - **FR-067**: Users with `account_status = suspended` MUST have existing sessions rejected at the auth middleware level; suspension MUST take effect without waiting for JWT expiry.
-- **FR-068**: Compare view MUST use inverted layer order — base layer: output (background-removed result), overlay with clip-path: original (with background) — so that scrubbing visually reveals the background being removed and produces an obvious before/after contrast.
+- **FR-068**: Compare view MUST use inverted layer order — base layer: output (background-removed result, always fully visible), overlay with clip-path: original (with background, clipped from the right). Visually: left of split line = original with background (overlay visible), right of split line = result without background (base visible). This produces obvious before/after contrast when scrubbing.
 - **FR-069**: Compare interaction MUST support direct drag-on-image split line via pointer events (`pointerdown`/`pointermove`/`pointerup` with `setPointerCapture`), replacing the separate range slider below the stage.
 - **FR-070**: Compare split line MUST render a circular drag handle (grip icon) on the divider line to provide clear affordance for drag interaction. Handle MUST be touch-friendly (minimum 44x44 px hit area).
 - **FR-071**: After processing completes, reveal animation MUST sweep the split line from right edge to 50% center position, then hold at 50% for user-controlled drag comparison.
@@ -227,7 +227,7 @@ Image processing and outbound email delivery must be executed through queues so 
 - **FR-074**: Floating toolbar MUST display context-sensitive buttons based on stage state: empty → "Select image"; preview → "Change image" + "Remove background"; processing → disabled indicator; result → "Change image" + "Reprocess" + "Download".
 - **FR-075**: Floating toolbar MUST use semi-transparent backdrop (`backdrop-filter: blur`) for readability over image content.
 - **FR-076**: URL paste (in stage or via URL input) MUST trigger automatic server-side proxy download with a loading state displayed on the display stage, rather than using the raw remote URL directly as preview source.
-- **FR-077**: System MUST provide a lightweight image proxy endpoint (`GET /api/images/proxy?url=`) that fetches, validates content type and size, and returns the image blob. The endpoint MUST reuse SSRF protections from url-ingest (FR-063).
+- **FR-077**: System MUST provide a lightweight image proxy endpoint (`POST /api/images/proxy` with JSON body `{ "url": "..." }`) that fetches, validates content type and size (max 10 MB), and returns the image blob with `Cache-Control: private, no-store`. The endpoint MUST reuse SSRF protections from url-ingest (FR-063). The endpoint does NOT require session authentication (to support unauthenticated homepage preview per FR-029) but MUST enforce IP-based rate limiting to prevent open-proxy abuse.
 - **FR-078**: URL proxy download loading state MUST be visually indicated on the display stage (spinner or skeleton overlay) until the image blob is available for local preview via `URL.createObjectURL`.
 - **FR-079**: "Preview & Result" and "Upload" cards MUST be merged into one self-contained workbench card; URL input SHOULD be accessible from a collapsible entry within the floating toolbar or inline below the stage.
 
