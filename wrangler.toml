@@ -1,4 +1,5 @@
 name = "tethys"
+pages_build_output_dir = ".vercel/output/static"
 compatibility_date = "2026-02-08"
 compatibility_flags = ["nodejs_compat"]
 
@@ -8,11 +9,8 @@ database_name = "tethys-db"
 database_id = "eb3d7069-639c-4dba-93e5-5146fe34049c"
 
 [[r2_buckets]]
-binding = "ASSETS"
+binding = "HISTORY"
 bucket_name = "tethys-assets"
-
-[images]
-binding = "IMAGES"
 
 [vars]
 PAID_BURST_SOFT_THRESHOLD_PER_HOUR = "60"

@@ -57,7 +57,7 @@ export type ImagesBinding = {
 
 export type CloudflareEnvBindings = {
   DB?: D1Binding;
-  ASSETS?: R2Binding;
+  HISTORY?: R2Binding;
   IMAGES?: ImagesBinding;
 };
 

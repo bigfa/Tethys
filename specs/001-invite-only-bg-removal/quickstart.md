@@ -28,7 +28,7 @@ cp .env.example .env.local
 ```env
 # Cloudflare bindings (local dev uses wrangler --local)
 DATABASE_BINDING=DB
-R2_BUCKET_BINDING=ASSETS
+R2_BUCKET_BINDING=HISTORY
 CF_IMAGES_ACCOUNT_HASH=<your-cf-account-hash>
 
 # Auth

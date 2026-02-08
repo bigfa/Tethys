@@ -40,7 +40,7 @@ export async function storeHistoryObjects(input: StoreHistoryObjectsInput): Prom
   const originalKey = `users/${input.userId}/jobs/${input.jobId}/original.${originalExt}`;
   const outputKey = `users/${input.userId}/jobs/${input.jobId}/output.${outputExt}`;
 
-  if (!env.ASSETS) {
+  if (!env.HISTORY) {
     const originalDataUrl = `data:${input.original.mime};base64,${Buffer.from(input.original.bytes).toString("base64")}`;
     const outputDataUrl = `data:${input.output.mime};base64,${Buffer.from(input.output.bytes).toString("base64")}`;
     return {
@@ -49,13 +49,13 @@ export async function storeHistoryObjects(input: StoreHistoryObjectsInput): Prom
     };
   }
 
-  await env.ASSETS.put(originalKey, input.original.bytes, {
+  await env.HISTORY.put(originalKey, input.original.bytes, {
     httpMetadata: {
       contentType: input.original.mime
     }
   });
 
-  await env.ASSETS.put(outputKey, input.output.bytes, {
+  await env.HISTORY.put(outputKey, input.output.bytes, {
     httpMetadata: {
       contentType: input.output.mime
     }
@@ -81,11 +81,11 @@ export async function readHistoryOutput(outputKey: string): Promise<{ bytes: Uin
   }
 
   const env = getCloudflareEnvBindings();
-  if (!env.ASSETS) {
+  if (!env.HISTORY) {
     return null;
   }
 
-  const object = await env.ASSETS.get(outputKey);
+  const object = await env.HISTORY.get(outputKey);
   if (!object) {
     return null;
   }
@@ -101,11 +101,11 @@ export async function removeHistoryObjects(input: {
   outputKey: string;
 }): Promise<void> {
   const env = getCloudflareEnvBindings();
-  if (!env.ASSETS) {
+  if (!env.HISTORY) {
     return;
   }
 
-  await Promise.all([env.ASSETS.delete(input.originalKey), env.ASSETS.delete(input.outputKey)]);
+  await Promise.all([env.HISTORY.delete(input.originalKey), env.HISTORY.delete(input.outputKey)]);
 }
 
 export async function createHistoryItem(input: {
