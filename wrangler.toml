@@ -1,0 +1,17 @@
+name = "tethys"
+compatibility_date = "2026-02-08"
+compatibility_flags = ["nodejs_compat"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tethys-db"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[[r2_buckets]]
+binding = "ASSETS"
+bucket_name = "tethys-assets"
+
+[vars]
+PAID_BURST_SOFT_THRESHOLD_PER_HOUR = "60"
+PAID_DAILY_SOFT_THRESHOLD = "500"
+MAGIC_LINK_EXPIRY_MINUTES = "15"
