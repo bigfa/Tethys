@@ -121,8 +121,11 @@ description: "Task list for feature 001 implementation"
 - [ ] T119 [US2A+] Merge "Preview & Result" and "Upload" cards into one self-contained workbench card; move URL input inline below stage or into collapsible toolbar entry in `/Users/rich/Projects/Tethys/app/components/uploader/HomeUploadWorkbench.tsx`
 - [ ] T121 [US2A+] Add unit tests for image proxy endpoint (valid image, SSRF rejection, oversized, wrong content type, Cache-Control header) in `/Users/rich/Projects/Tethys/tests/unit/images.proxy.test.ts`
 - [ ] T122 [US2A+] Add integration tests for on-image drag compare, floating toolbar state transitions, and URL auto-download flow in `/Users/rich/Projects/Tethys/tests/integration/ui.compare-toolbar-urlproxy.test.ts`
+- [ ] T123 [US2A+] Fix local history write gate: remove `quota.remaining >= 0` condition so all authenticated users (including pro with `remaining = -1`) write to local history after successful processing. Also update localStorage key from `tethys_local_free_history_v1` to `tethys_local_history_v1` with backward-compatible migration in `/Users/rich/Projects/Tethys/app/components/uploader/HomeUploadWorkbench.tsx` and `/Users/rich/Projects/Tethys/lib/client/local-history.ts`
+- [ ] T124 [US2A+] Add single-attempt error handling for URL proxy download failure: on fetch error/timeout/non-image/oversized, show one dismissible toast with error reason, revert stage to previous state (empty or prior image), do NOT automatically retry in `/Users/rich/Projects/Tethys/app/components/uploader/HomeUploadWorkbench.tsx`
+- [ ] T125 [US2A+] Add unit/integration tests for local history all-user write (free + pro) and URL proxy failure single-toast behavior in `/Users/rich/Projects/Tethys/tests/integration/ui.local-history-and-url-error.test.ts`
 
-**Checkpoint (Phase 4A + 4A+)**: Homepage/login-state behavior and upload UX (including compare interaction, floating toolbar, and URL proxy preview) reach production quality baseline.
+**Checkpoint (Phase 4A + 4A+)**: Homepage/login-state behavior and upload UX (including compare interaction, floating toolbar, URL proxy preview, and local history for all users) reach production quality baseline.
 
 ---
 
@@ -137,6 +140,7 @@ description: "Task list for feature 001 implementation"
 - [ ] T039 [US3] Persist paid-user outputs to R2 in `/Users/rich/Projects/Tethys/lib/storage/history-store.ts`
 - [ ] T040 [US3] Implement paid entitlement checks in `/Users/rich/Projects/Tethys/lib/billing/entitlements.ts`
 - [ ] T041 [US3] Build history UI (list, download, delete) in `/Users/rich/Projects/Tethys/app/(dashboard)/dashboard/history/page.tsx`
+- [ ] T126 [US3] Render image thumbnails (original + output) in dashboard history page using `originalUrl` and `outputUrl` from API response; omit output thumbnail when `downloadAllowed = false` (grace mode); apply lazy loading and responsive sizing in `/Users/rich/Projects/Tethys/app/(dashboard)/dashboard/history/page.tsx`
 - [ ] T042 [US3] Add paid history authorization tests in `/Users/rich/Projects/Tethys/tests/integration/history.access-control.test.ts`
 - [ ] T043 [US3] Add paid unlimited behavior tests in `/Users/rich/Projects/Tethys/tests/integration/images.paid-unlimited.test.ts`
 

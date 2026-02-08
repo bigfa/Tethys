@@ -143,6 +143,9 @@ Image processing and outbound email delivery must be executed through queues so 
 - Session JWT carries stale `plan: "free"` after user upgrades to pro mid-session; entitlement check uses cached JWT value instead of live DB state.
 - User is suspended by admin but existing JWT is still valid; suspended user continues to access protected resources until token expires.
 - URL proxy download fails mid-loading (timeout, non-image content type, oversized response); stage must revert to empty state with actionable error message.
+- Pro user completes processing but local history write is skipped because `quota.remaining` is `-1` (unlimited sentinel) and code gates on `remaining >= 0`.
+- URL proxy download fails on first attempt; client must show one-time error toast and must not silently re-attempt the download.
+- Dashboard history page renders while user is in grace mode; original thumbnails should still display but output download URLs must be null/omitted.
 - User drags compare split line outside the stage bounds; pointer capture must clamp calculated position to 0–100% range.
 - User begins dragging split line while reveal animation is still sweeping; animation must cancel immediately and yield to manual drag position.
 - User pastes a URL that responds with a 3xx redirect to a different content type (e.g., HTML login page); proxy must reject based on final response content type.
@@ -230,6 +233,9 @@ Image processing and outbound email delivery must be executed through queues so 
 - **FR-077**: System MUST provide a lightweight image proxy endpoint (`POST /api/images/proxy` with JSON body `{ "url": "..." }`) that fetches, validates content type and size (max 10 MB), and returns the image blob with `Cache-Control: private, no-store`. The endpoint MUST reuse SSRF protections from url-ingest (FR-063). The endpoint does NOT require session authentication (to support unauthenticated homepage preview per FR-029) but MUST enforce IP-based rate limiting to prevent open-proxy abuse.
 - **FR-078**: URL proxy download loading state MUST be visually indicated on the display stage (spinner or skeleton overlay) until the image blob is available for local preview via `URL.createObjectURL`.
 - **FR-079**: "Preview & Result" and "Upload" cards MUST be merged into one self-contained workbench card; URL input SHOULD be accessible from a collapsible entry within the floating toolbar or inline below the stage.
+- **FR-080**: Local history MUST write entries for all authenticated users regardless of plan tier after successful processing. The `quota.remaining` value MUST NOT gate local history writes (pro users return `remaining = -1` which is a valid unlimited-quota sentinel, not a reason to skip history).
+- **FR-081**: Dashboard history page for pro users MUST render image thumbnails (original and output) for each history item, using `originalUrl` and `outputUrl` from the API response as `<img>` sources. When `downloadAllowed = false` (grace mode), the output thumbnail MUST be omitted or replaced with a placeholder per FR-026 read-only semantics.
+- **FR-082**: URL proxy download failure (timeout, non-image content, unreachable host, oversized response) MUST display a single dismissible toast notification with the error reason and MUST NOT automatically retry. The stage MUST revert to its previous state (empty or prior image).
 
 ### Key Entities *(include if feature involves data)*
 
@@ -244,7 +250,7 @@ Image processing and outbound email delivery must be executed through queues so 
 - **ProcessingQueueMessage**: Queue payload for asynchronous image processing execution and retries.
 - **EmailQueueMessage**: Queue payload for asynchronous outbound email delivery and retries.
 - **AssetHistoryItem**: Paid-only persisted file metadata and object keys for retrieval and deletion.
-- **LocalHistoryItem**: Client-only history record for free users stored in browser persistence (not synchronized to backend).
+- **LocalHistoryItem**: Client-only history record for all authenticated users stored in browser persistence (session cache; not synchronized to backend). Serves as immediate post-processing context regardless of plan tier.
 - **UserAdminActionLog**: Immutable audit record for admin user-management actions (role/status/plan updates).
 - **PlanEntitlementRule**: Effective-plan resolution policy combining billing state, manual admin plan assignment, and admin forced-pro override.
 - **AccountDeletionRequest**: User-initiated erasure request with processing state and deadline tracking.
@@ -283,3 +289,6 @@ Image processing and outbound email delivery must be executed through queues so 
 - **SC-027**: 95% of URL paste inputs complete proxy download and display local preview within 5 seconds for images under 5 MB on baseline network.
 - **SC-028**: 100% of compare reveal animations stop at 50% center position and remain user-draggable in integration tests.
 - **SC-029**: 100% of workbench flows have all primary action buttons (select/process/download) within the stage floating toolbar in visual regression tests.
+- **SC-030**: 100% of post-processing flows write to local history regardless of user plan tier (free or pro) in integration tests.
+- **SC-031**: 100% of dashboard history page renders show image thumbnails for each history item with non-null `outputUrl` in visual regression tests (pro users, non-grace mode).
+- **SC-032**: 100% of URL proxy failure scenarios display exactly one error toast and trigger zero automatic retry attempts in integration tests.
