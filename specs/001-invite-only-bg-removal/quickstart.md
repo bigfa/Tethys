@@ -63,6 +63,9 @@ wrangler d1 execute DB --local --file=db/migrations/0002_auth_tokens_invite_id.s
 
 # Create R2 bucket (local)
 wrangler r2 bucket create tethys-assets --local
+
+# Deploy the image-processor Worker (required for real background removal on Pages)
+wrangler deploy --config workers/image-processor/wrangler.toml
 ```
 
 ## 5. Seed Initial Admin User

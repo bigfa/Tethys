@@ -48,17 +48,22 @@ export type R2Binding = {
 export type ImagesBinding = {
   input: (value: ArrayBuffer | ArrayBufferView | ReadableStream) => {
     transform: (options: Record<string, unknown>) => {
-      output: () => Promise<{
+      output: (options: { format: string; quality?: number }) => Promise<{
         response: () => Response;
       }>;
     };
   };
 };
 
+export type ServiceBinding = {
+  fetch: (request: Request | string, init?: RequestInit) => Promise<Response>;
+};
+
 export type CloudflareEnvBindings = {
   DB?: D1Binding;
   HISTORY?: R2Binding;
   IMAGES?: ImagesBinding;
+  IMAGE_PROCESSOR?: ServiceBinding;
 };
 
 const REQUEST_CONTEXT_SYMBOL = Symbol.for("__cloudflare-request-context__");

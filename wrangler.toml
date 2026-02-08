@@ -12,6 +12,10 @@ database_id = "eb3d7069-639c-4dba-93e5-5146fe34049c"
 binding = "HISTORY"
 bucket_name = "tethys-assets"
 
+[[services]]
+binding = "IMAGE_PROCESSOR"
+service = "tethys-image-processor"
+
 [vars]
 PAID_BURST_SOFT_THRESHOLD_PER_HOUR = "60"
 PAID_DAILY_SOFT_THRESHOLD = "500"

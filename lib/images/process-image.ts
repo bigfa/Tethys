@@ -29,6 +29,40 @@ export function validateInputImage(file: File) {
   };
 }
 
+async function processWithServiceBinding(file: File): Promise<ProcessedImage | null> {
+  const env = getCloudflareEnvBindings();
+  if (!env.IMAGE_PROCESSOR) {
+    return null;
+  }
+
+  try {
+    const response = await env.IMAGE_PROCESSOR.fetch("https://image-processor.internal/process", {
+      method: "POST",
+      headers: {
+        "Content-Type": file.type
+      },
+      body: new Uint8Array(await file.arrayBuffer())
+    });
+
+    if (!response.ok) {
+      logger.warn("image_processor_service_failed", {
+        status: response.status
+      });
+      return null;
+    }
+
+    return {
+      output: new Uint8Array(await response.arrayBuffer()),
+      mime: "image/png"
+    };
+  } catch (error) {
+    logger.warn("image_processor_service_error", {
+      message: error instanceof Error ? error.message : "unknown"
+    });
+    return null;
+  }
+}
+
 async function processWithImagesBinding(file: File): Promise<ProcessedImage | null> {
   const env = getCloudflareEnvBindings();
   if (!env.IMAGES) {
@@ -38,11 +72,11 @@ async function processWithImagesBinding(file: File): Promise<ProcessedImage | nu
   try {
     const transformed = await env.IMAGES.input(await file.arrayBuffer())
       .transform({
-        format: "png",
-        // Cloudflare images foreground segmentation option.
         segment: "foreground"
       })
-      .output();
+      .output({
+        format: "image/png"
+      });
 
     const response = transformed.response();
     const output = new Uint8Array(await response.arrayBuffer());
@@ -60,6 +94,11 @@ async function processWithImagesBinding(file: File): Promise<ProcessedImage | nu
 }
 
 export async function processImage(file: File): Promise<ProcessedImage> {
+  const serviceProcessed = await processWithServiceBinding(file);
+  if (serviceProcessed) {
+    return serviceProcessed;
+  }
+
   const processed = await processWithImagesBinding(file);
   if (processed) {
     return processed;
