@@ -1,6 +1,6 @@
 import { getEnv } from "@/lib/env";
+import { resolveEntitlement } from "@/lib/billing/entitlements";
 import { getFreeUsage } from "@/lib/quota/free-daily-usage";
-import { getSubscription, getUserById } from "@/lib/store/store";
 
 export type QuotaDecision = {
   allowed: boolean;
@@ -12,9 +12,9 @@ export type QuotaDecision = {
 
 export async function evaluateQuota(userId: string): Promise<QuotaDecision> {
   const env = getEnv();
-  const [user, subscription] = await Promise.all([getUserById(userId), getSubscription(userId)]);
+  const entitlement = await resolveEntitlement(userId);
 
-  if (user?.role === "admin" || subscription.plan === "pro") {
+  if (entitlement.plan === "pro") {
     const usage = await getFreeUsage(userId);
     const softQueued = usage.used >= env.PAID_DAILY_SOFT_THRESHOLD;
     return {

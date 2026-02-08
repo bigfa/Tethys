@@ -60,12 +60,19 @@ wrangler d1 create tethys-db --local
 # Apply migrations
 wrangler d1 execute DB --local --file=db/migrations/0001_initial.sql
 wrangler d1 execute DB --local --file=db/migrations/0002_auth_tokens_invite_id.sql
+wrangler d1 execute DB --local --file=db/migrations/0003_subscriptions_manual_plan_expires_at.sql
 
 # Create R2 bucket (local)
 wrangler r2 bucket create tethys-assets --local
 
 # Deploy the image-processor Worker (required for real background removal on Pages)
 wrangler deploy --config workers/image-processor/wrangler.toml
+
+# Optional: create queues for async processing/email
+wrangler queues create tethys-processing
+wrangler queues create tethys-email
+# Then enable producers in root wrangler.toml and deploy queue consumers worker:
+wrangler deploy --config workers/queue-consumers/wrangler.toml
 ```
 
 ## 5. Seed Initial Admin User

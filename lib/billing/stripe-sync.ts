@@ -55,10 +55,12 @@ export async function syncStripeEvent(
       : null;
 
   await upsertSubscription(userId, plan, status, {
+    provider: "stripe",
     providerCustomerId: object.customer ?? null,
     providerSubscriptionId: object.id ?? null,
     currentPeriodEnd,
-    graceUntil: plan === "free" ? computeGraceUntil(currentPeriodEnd) : null
+    graceUntil: plan === "free" ? computeGraceUntil(currentPeriodEnd) : null,
+    manualPlanExpiresAt: null
   });
 
   return {

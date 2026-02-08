@@ -134,6 +134,7 @@ paths:
         For new users, `inviteCode` is also required to complete registration.
         The system determines whether the email belongs to an existing account
         and behaves accordingly. Response is always 200 to prevent email enumeration.
+        Email delivery is asynchronous through queue dispatch.
       requestBody:
         required: true
         content:
@@ -152,7 +153,8 @@ paths:
         '200':
           description: >
             Link accepted for delivery. Always returns 200 regardless of
-            whether the email exists to prevent enumeration.
+            whether the email exists to prevent enumeration. Actual provider
+            send happens asynchronously via queue consumer.
           content:
             application/json:
               schema:
@@ -209,6 +211,9 @@ paths:
   /api/images/process:
     post:
       summary: Process image background removal
+      description: |
+        Validates input, enqueues background-removal task, and returns job state.
+        Final execution is handled by queue consumer; terminal state may be polled or pushed by client workflow.
       security:
         - sessionCookie: []
       requestBody:
@@ -225,7 +230,7 @@ paths:
                   description: Image file (JPEG, PNG, WebP). Max 10 MB.
       responses:
         '200':
-          description: Job accepted and completed (or queued)
+          description: Job accepted (queued) or completed, depending on runtime mode
           content:
             application/json:
               schema:
@@ -468,6 +473,7 @@ paths:
         customer.subscription.created, customer.subscription.updated,
         customer.subscription.deleted, invoice.payment_succeeded,
         invoice.payment_failed.
+        This endpoint is active only when Stripe configuration is enabled.
       responses:
         '200':
           description: Event processed or already seen (idempotent)

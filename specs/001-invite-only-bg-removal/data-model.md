@@ -67,18 +67,19 @@
 ## Subscription
 - `id` (string/uuid, PK)
 - `user_id` (fk -> User.id, unique)
-- `provider` (`stripe`)
-- `provider_customer_id` (string)
-- `provider_subscription_id` (string, unique)
+- `provider` (`stripe` | `manual`)
+- `provider_customer_id` (string, nullable)
+- `provider_subscription_id` (string, unique, nullable)
 - `plan` (`free` | `pro`)
 - `status` (`active` | `trialing` | `past_due` | `canceled` | `incomplete`)
 - `current_period_end` (datetime, nullable)
 - `grace_until` (datetime, nullable — set to current_period_end + 30 days on cancellation; history is read-only during grace)
+- `manual_plan_expires_at` (datetime, nullable — when set by admin manual plan grant, entitlement reverts after expiry unless superseded)
 - `updated_at` (datetime)
 
 **Indexes**:
 - UNIQUE on `user_id`
-- UNIQUE on `provider_subscription_id`
+- UNIQUE on `provider_subscription_id` (when non-null)
 - INDEX on `provider_customer_id`
 
 ## DailyUsage
@@ -106,6 +107,16 @@
 **Indexes**:
 - INDEX on `user_id, created_at DESC` (for listing user's recent jobs)
 - INDEX on `status` (for processing queue)
+
+## QueueTask (logical, provider-managed)
+- `id` (string/uuid, queue message ID)
+- `queue_name` (`image_processing` | `email_dispatch`)
+- `task_type` (string)
+- `payload_json` (json)
+- `attempt` (integer)
+- `enqueued_at` (datetime)
+
+**Note**: Queue tasks are persisted in Cloudflare Queues (not D1). Optional mirrored logs may be emitted into observability/audit sinks for diagnostics.
 
 ## AssetHistoryItem (paid only)
 - `id` (string/uuid, PK)
@@ -179,3 +190,6 @@
 7. No user can access another user's `AssetHistoryItem` or `AssetJob` records (enforced at query layer via `user_id` filter).
 8. A user with `User.deactivated_at IS NOT NULL` cannot create new auth sessions or new processing jobs.
 9. Every `AccountDeletionRequest` must complete or fail by `deadline_at`, with completion target <= 30 days from request.
+10. `Subscription.manual_plan_expires_at` must only be set when `provider = manual` and `plan = pro`.
+11. Effective entitlement precedence is deterministic: admin forced-pro > active Stripe pro > unexpired manual pro grant > free.
+12. When Stripe runtime configuration is disabled, plan changes are admin-managed and Stripe webhook events are ignored safely.

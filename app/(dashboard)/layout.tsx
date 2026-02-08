@@ -1,9 +1,11 @@
 import Link from "next/link";
 
 import { getServerSessionState } from "@/lib/auth/server-session";
+import { isStripeEnabled } from "@/lib/env";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const session = await getServerSessionState();
+  const stripeEnabled = isStripeEnabled();
 
   return (
     <main className="dashboard-shell">
@@ -19,9 +21,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
           <Link href="/dashboard/history" className="dashboard-nav__link">
             History
           </Link>
-          <Link href="/dashboard/billing" className="dashboard-nav__link">
-            Billing
-          </Link>
+          {stripeEnabled ? (
+            <Link href="/dashboard/billing" className="dashboard-nav__link">
+              Billing
+            </Link>
+          ) : null}
           {session.role === "admin" ? (
             <Link href="/dashboard/admin" className="dashboard-nav__link">
               Admin

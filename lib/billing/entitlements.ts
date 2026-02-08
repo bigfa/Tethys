@@ -19,7 +19,27 @@ export async function resolveEntitlement(userId: string): Promise<Entitlement> {
     };
   }
 
-  if (subscription.plan === "pro" && (subscription.status === "active" || subscription.status === "trialing")) {
+  const isStripePro =
+    subscription.provider === "stripe" &&
+    subscription.plan === "pro" &&
+    (subscription.status === "active" ||
+      subscription.status === "trialing" ||
+      subscription.status === "past_due");
+  if (isStripePro) {
+    return {
+      plan: "pro",
+      canAccessHistory: true,
+      canDownloadHistory: true,
+      isGraceMode: false
+    };
+  }
+
+  const hasUnexpiredManualPro =
+    subscription.provider === "manual" &&
+    subscription.plan === "pro" &&
+    (subscription.manualPlanExpiresAt === null ||
+      new Date(subscription.manualPlanExpiresAt).getTime() > Date.now());
+  if (hasUnexpiredManualPro) {
     return {
       plan: "pro",
       canAccessHistory: true,

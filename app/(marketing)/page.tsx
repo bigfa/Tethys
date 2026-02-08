@@ -1,10 +1,14 @@
 import Link from "next/link";
 
 import { HomeUploadWorkbench } from "@/app/components/uploader/HomeUploadWorkbench";
+import { isStripeEnabled } from "@/lib/env";
 import { getServerSessionState } from "@/lib/auth/server-session";
+
+export const dynamic = "force-dynamic";
 
 export default async function MarketingPage() {
   const session = await getServerSessionState();
+  const stripeEnabled = isStripeEnabled();
 
   return (
     <main className="stack" style={{ gap: "1rem" }}>
@@ -45,7 +49,8 @@ export default async function MarketingPage() {
               <strong>Plan:</strong> {session.plan === "pro" ? "Pro" : "Free"}
             </p>
             <p className="muted" style={{ margin: 0 }}>
-              Upload and process directly on this page. Dashboard keeps account, billing, and admin tools.
+              Upload and process directly on this page. Dashboard keeps account tools, admin console,
+              and billing (when enabled).
             </p>
           </>
         ) : (
@@ -57,6 +62,11 @@ export default async function MarketingPage() {
             <p style={{ margin: 0 }}>
               <strong>Pro:</strong> unlimited processing (fair-use), history saved
             </p>
+            {!stripeEnabled ? (
+              <p className="muted" style={{ margin: 0 }}>
+                Billing is admin-managed in this environment.
+              </p>
+            ) : null}
           </>
         )}
       </section>

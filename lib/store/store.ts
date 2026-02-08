@@ -15,6 +15,7 @@ import type {
   Plan,
   Role,
   SubscriptionRecord,
+  SubscriptionProvider,
   SubscriptionStatus,
   UserRecord
 } from "@/lib/store/types";
@@ -110,13 +111,14 @@ function mapInviteRow(row: InviteRow): InviteRecord {
 type SubscriptionRow = {
   id: string;
   user_id: string;
-  provider: "stripe";
+  provider: SubscriptionProvider;
   provider_customer_id: string | null;
   provider_subscription_id: string | null;
   plan: Plan;
   status: SubscriptionStatus;
   current_period_end: string | null;
   grace_until: string | null;
+  manual_plan_expires_at: string | null;
   updated_at: string;
 };
 
@@ -131,6 +133,7 @@ function mapSubscriptionRow(row: SubscriptionRow): SubscriptionRecord {
     status: row.status,
     currentPeriodEnd: row.current_period_end,
     graceUntil: row.grace_until,
+    manualPlanExpiresAt: row.manual_plan_expires_at,
     updatedAt: row.updated_at
   };
 }
@@ -232,6 +235,8 @@ type AdminUserListRow = {
   deactivated_at: string | null;
   plan: Plan;
   subscription_status: SubscriptionStatus | null;
+  subscription_provider: SubscriptionProvider | null;
+  manual_plan_expires_at: string | null;
   today_usage: number | null;
 };
 
@@ -243,6 +248,8 @@ function mapAdminUserListRow(row: AdminUserListRow): AdminUserListItem {
     accountStatus: row.deactivated_at ? "suspended" : "active",
     plan: row.plan,
     subscriptionStatus: row.subscription_status ?? "active",
+    subscriptionProvider: row.subscription_provider ?? "stripe",
+    manualPlanExpiresAt: row.manual_plan_expires_at,
     todayUsageCount: row.today_usage ?? 0,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -331,8 +338,8 @@ export async function createUser(email: string, role: Role = "user"): Promise<Us
   await run(
     `INSERT INTO subscriptions (
       id, user_id, provider, provider_customer_id, provider_subscription_id,
-      plan, status, current_period_end, grace_until, updated_at
-    ) VALUES (?, ?, 'stripe', NULL, NULL, 'free', 'active', NULL, NULL, ?)
+      plan, status, current_period_end, grace_until, manual_plan_expires_at, updated_at
+    ) VALUES (?, ?, 'stripe', NULL, NULL, 'free', 'active', NULL, NULL, NULL, ?)
     ON CONFLICT(user_id) DO NOTHING`,
     [subscriptionId, id, now]
   );
@@ -437,6 +444,8 @@ export async function listUsersForAdmin(
         u.deactivated_at,
         CASE WHEN u.role = 'admin' THEN 'pro' ELSE COALESCE(s.plan, 'free') END AS plan,
         COALESCE(s.status, 'active') AS subscription_status,
+        COALESCE(s.provider, 'stripe') AS subscription_provider,
+        s.manual_plan_expires_at,
         COALESCE(d.successful_count, 0) AS today_usage
      FROM users u
      LEFT JOIN subscriptions s ON s.user_id = u.id
@@ -651,7 +660,7 @@ export async function getSubscription(userId: string): Promise<SubscriptionRecor
 
   const row = await first<SubscriptionRow>(
     `SELECT id, user_id, provider, provider_customer_id, provider_subscription_id,
-            plan, status, current_period_end, grace_until, updated_at
+            plan, status, current_period_end, grace_until, manual_plan_expires_at, updated_at
      FROM subscriptions
      WHERE user_id = ?
      LIMIT 1`,
@@ -673,14 +682,15 @@ export async function getSubscription(userId: string): Promise<SubscriptionRecor
     status: "active",
     currentPeriodEnd: null,
     graceUntil: null,
+    manualPlanExpiresAt: null,
     updatedAt: now
   };
 
   await run(
     `INSERT INTO subscriptions (
       id, user_id, provider, provider_customer_id, provider_subscription_id,
-      plan, status, current_period_end, grace_until, updated_at
-    ) VALUES (?, ?, 'stripe', NULL, NULL, 'free', 'active', NULL, NULL, ?)
+      plan, status, current_period_end, grace_until, manual_plan_expires_at, updated_at
+    ) VALUES (?, ?, 'stripe', NULL, NULL, 'free', 'active', NULL, NULL, NULL, ?)
     ON CONFLICT(user_id) DO NOTHING`,
     [fallback.id, userId, now]
   );
@@ -693,10 +703,12 @@ export async function upsertSubscription(
   plan: Plan,
   status: SubscriptionStatus,
   metadata?: {
+    provider?: SubscriptionProvider;
     providerCustomerId?: string | null;
     providerSubscriptionId?: string | null;
     currentPeriodEnd?: string | null;
     graceUntil?: string | null;
+    manualPlanExpiresAt?: string | null;
   }
 ): Promise<SubscriptionRecord> {
   const db = getDb();
@@ -705,22 +717,48 @@ export async function upsertSubscription(
   }
 
   const current = await getSubscription(userId);
+  const provider =
+    metadata && Object.prototype.hasOwnProperty.call(metadata, "provider")
+      ? metadata.provider ?? current.provider
+      : current.provider;
+  const providerCustomerId =
+    metadata && Object.prototype.hasOwnProperty.call(metadata, "providerCustomerId")
+      ? metadata.providerCustomerId ?? null
+      : current.providerCustomerId;
+  const providerSubscriptionId =
+    metadata && Object.prototype.hasOwnProperty.call(metadata, "providerSubscriptionId")
+      ? metadata.providerSubscriptionId ?? null
+      : current.providerSubscriptionId;
+  const currentPeriodEnd =
+    metadata && Object.prototype.hasOwnProperty.call(metadata, "currentPeriodEnd")
+      ? metadata.currentPeriodEnd ?? null
+      : current.currentPeriodEnd;
+  const graceUntil =
+    metadata && Object.prototype.hasOwnProperty.call(metadata, "graceUntil")
+      ? metadata.graceUntil ?? null
+      : current.graceUntil;
+  const manualPlanExpiresAt =
+    metadata && Object.prototype.hasOwnProperty.call(metadata, "manualPlanExpiresAt")
+      ? metadata.manualPlanExpiresAt ?? null
+      : current.manualPlanExpiresAt;
   const next: SubscriptionRecord = {
     ...current,
+    provider,
     plan,
     status,
-    providerCustomerId: metadata?.providerCustomerId ?? current.providerCustomerId,
-    providerSubscriptionId: metadata?.providerSubscriptionId ?? current.providerSubscriptionId,
-    currentPeriodEnd: metadata?.currentPeriodEnd ?? current.currentPeriodEnd,
-    graceUntil: metadata?.graceUntil ?? current.graceUntil,
+    providerCustomerId,
+    providerSubscriptionId,
+    currentPeriodEnd,
+    graceUntil,
+    manualPlanExpiresAt,
     updatedAt: nowIso()
   };
 
   await run(
     `INSERT INTO subscriptions (
       id, user_id, provider, provider_customer_id, provider_subscription_id,
-      plan, status, current_period_end, grace_until, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      plan, status, current_period_end, grace_until, manual_plan_expires_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(user_id) DO UPDATE SET
       provider = excluded.provider,
       provider_customer_id = excluded.provider_customer_id,
@@ -729,6 +767,7 @@ export async function upsertSubscription(
       status = excluded.status,
       current_period_end = excluded.current_period_end,
       grace_until = excluded.grace_until,
+      manual_plan_expires_at = excluded.manual_plan_expires_at,
       updated_at = excluded.updated_at`,
     [
       next.id,
@@ -740,6 +779,7 @@ export async function upsertSubscription(
       next.status,
       next.currentPeriodEnd,
       next.graceUntil,
+      next.manualPlanExpiresAt,
       next.updatedAt
     ]
   );
@@ -834,6 +874,24 @@ export async function createJob(input: {
   );
 
   return record;
+}
+
+export async function getJobById(jobId: string): Promise<AssetJobRecord | null> {
+  const db = getDb();
+  if (!db) {
+    return memory.getJobById(jobId);
+  }
+
+  const row = await first<AssetJobRow>(
+    `SELECT id, user_id, status, input_mime, input_size_bytes,
+            output_mime, output_size_bytes, error_code, created_at, completed_at
+     FROM asset_jobs
+     WHERE id = ?
+     LIMIT 1`,
+    [jobId]
+  );
+
+  return row ? mapAssetJobRow(row) : null;
 }
 
 export async function updateJob(

@@ -3,6 +3,7 @@ export const runtime = "edge";
 import { z } from "zod";
 
 import { getCurrentSessionUser } from "@/lib/auth/current-user";
+import { resolveEntitlement } from "@/lib/billing/entitlements";
 import { errorResponse, jsonResponse } from "@/lib/http";
 import { logger } from "@/lib/observability/logger";
 import {
@@ -17,14 +18,22 @@ const patchSchema = z
   .object({
     role: z.enum(["user", "admin"]).optional(),
     status: z.enum(["active", "suspended"]).optional(),
-    plan: z.enum(["free", "pro"]).optional()
+    plan: z.enum(["free", "pro"]).optional(),
+    manualPlanExpiresAt: z.string().datetime().nullable().optional()
   })
-  .refine((value) => value.role !== undefined || value.status !== undefined || value.plan !== undefined, {
-    message: "At least one field must be provided."
-  });
+  .refine(
+    (value) =>
+      value.role !== undefined ||
+      value.status !== undefined ||
+      value.plan !== undefined ||
+      value.manualPlanExpiresAt !== undefined,
+    {
+      message: "At least one field must be provided."
+    }
+  );
 
-function resolveEffectivePlan(role: "user" | "admin", plan: "free" | "pro") {
-  return role === "admin" ? "pro" : plan;
+function resolveAccountStatus(deactivatedAt: string | null): "active" | "suspended" {
+  return deactivatedAt ? "suspended" : "active";
 }
 
 export async function PATCH(
@@ -58,7 +67,8 @@ export async function PATCH(
     return errorResponse(404, "NOT_FOUND", "User not found.");
   }
 
-  const currentStatus = target.deactivatedAt ? "suspended" : "active";
+  const currentStatus = resolveAccountStatus(target.deactivatedAt);
+
   if (target.id === auth.user.id && parsed.data.role === "user") {
     return errorResponse(400, "INVALID_OPERATION", "Admin cannot remove their own admin role.");
   }
@@ -69,6 +79,12 @@ export async function PATCH(
 
   let updatedUser = target;
   let subscription = await getSubscription(updatedUser.id);
+
+  const previousEntitlement = await resolveEntitlement(updatedUser.id);
+  const previousStoredPlan = subscription.plan;
+  const previousManualPlanExpiresAt = subscription.manualPlanExpiresAt;
+  const previousProvider = subscription.provider;
+
   const changes: Record<string, { from: string; to: string }> = {};
 
   if (parsed.data.role && parsed.data.role !== updatedUser.role) {
@@ -76,6 +92,7 @@ export async function PATCH(
     if (!nextUser) {
       return errorResponse(404, "NOT_FOUND", "User not found.");
     }
+
     changes.role = {
       from: updatedUser.role,
       to: nextUser.role
@@ -84,6 +101,7 @@ export async function PATCH(
   }
 
   const nextRole = parsed.data.role ?? updatedUser.role;
+
   if (parsed.data.plan === "free" && nextRole === "admin") {
     return errorResponse(
       400,
@@ -97,6 +115,7 @@ export async function PATCH(
     if (!nextUser) {
       return errorResponse(404, "NOT_FOUND", "User not found.");
     }
+
     changes.status = {
       from: currentStatus,
       to: parsed.data.status
@@ -104,22 +123,63 @@ export async function PATCH(
     updatedUser = nextUser;
   }
 
-  if (parsed.data.plan) {
-    const currentEffectivePlan = resolveEffectivePlan(updatedUser.role, subscription.plan);
-    if (parsed.data.plan !== currentEffectivePlan || subscription.status !== "active") {
-      const nextSubscription = await upsertSubscription(updatedUser.id, parsed.data.plan, "active", {
-        graceUntil: null
-      });
-      subscription = nextSubscription;
-      changes.plan = {
-        from: currentEffectivePlan,
-        to: parsed.data.plan
-      };
+  if (parsed.data.manualPlanExpiresAt !== undefined) {
+    if (parsed.data.plan === "free") {
+      return errorResponse(400, "INVALID_OPERATION", "Free plan cannot set a Pro expiry timestamp.");
+    }
+
+    const nextPlan = parsed.data.plan ?? subscription.plan;
+    if (nextRole !== "admin" && nextPlan !== "pro") {
+      return errorResponse(
+        400,
+        "INVALID_OPERATION",
+        "Manual Pro expiry can only be set when the account is on Pro plan."
+      );
     }
   }
 
-  const nextStatus = updatedUser.deactivatedAt ? "suspended" : "active";
-  const effectivePlan = resolveEffectivePlan(updatedUser.role, subscription.plan);
+  const shouldUpdateSubscription =
+    parsed.data.plan !== undefined || parsed.data.manualPlanExpiresAt !== undefined;
+
+  if (shouldUpdateSubscription) {
+    const nextStoredPlan = parsed.data.plan ?? subscription.plan;
+    const nextManualPlanExpiresAt =
+      nextStoredPlan === "pro"
+        ? parsed.data.manualPlanExpiresAt !== undefined
+          ? parsed.data.manualPlanExpiresAt
+          : subscription.manualPlanExpiresAt
+        : null;
+
+    subscription = await upsertSubscription(updatedUser.id, nextStoredPlan, "active", {
+      provider: "manual",
+      graceUntil: null,
+      manualPlanExpiresAt: nextManualPlanExpiresAt
+    });
+  }
+
+  if (previousManualPlanExpiresAt !== subscription.manualPlanExpiresAt) {
+    changes.manualPlanExpiresAt = {
+      from: previousManualPlanExpiresAt ?? "null",
+      to: subscription.manualPlanExpiresAt ?? "null"
+    };
+  }
+
+  if (previousProvider !== subscription.provider) {
+    changes.subscriptionProvider = {
+      from: previousProvider,
+      to: subscription.provider
+    };
+  }
+
+  const nextEntitlement = await resolveEntitlement(updatedUser.id);
+  if (previousStoredPlan !== subscription.plan || previousEntitlement.plan !== nextEntitlement.plan) {
+    changes.plan = {
+      from: previousEntitlement.plan,
+      to: nextEntitlement.plan
+    };
+  }
+
+  const nextStatus = resolveAccountStatus(updatedUser.deactivatedAt);
 
   if (Object.keys(changes).length) {
     logger.info("admin_user_updated", {
@@ -137,8 +197,10 @@ export async function PATCH(
       email: updatedUser.email,
       role: updatedUser.role,
       accountStatus: nextStatus,
-      plan: effectivePlan,
+      plan: nextEntitlement.plan,
       subscriptionStatus: subscription.status,
+      subscriptionProvider: subscription.provider,
+      manualPlanExpiresAt: subscription.manualPlanExpiresAt,
       createdAt: updatedUser.createdAt,
       updatedAt: updatedUser.updatedAt,
       deactivatedAt: updatedUser.deactivatedAt

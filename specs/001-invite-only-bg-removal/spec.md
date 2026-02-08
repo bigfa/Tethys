@@ -42,21 +42,22 @@ A logged-in free user can upload images and remove backgrounds, limited to 10 su
 
 ### User Story 2A - Homepage-First Workbench with Unified Preview/Result Stage (Priority: P1)
 
-A user should see the correct homepage actions based on login state, and the homepage itself must contain the primary upload/removal workbench. Upload interactions must support file picker, drag-drop, clipboard paste, and image URL paste with modern visual feedback.
+A user should see the correct homepage actions based on login state, and the homepage itself must contain the primary upload/removal workbench. Upload interactions must support click-on-stage file selection, drag-drop, clipboard paste, and image URL paste with modern visual feedback.
 
 **Why this priority**: Current conversion and usability are blocked by incorrect homepage CTAs, split preview/result panels, and requiring users to leave the homepage before they can process images.
 
-**Independent Test**: Verify logged-in users landing on `/` see dashboard-oriented actions and can process directly from homepage. Verify upload from file, drag-drop, clipboard image, and image URL all use one top display stage for pre-submit preview, in-progress animation, and final result compare. Verify free-user local browser history survives page refresh.
+**Independent Test**: Verify logged-in users landing on `/` see dashboard-oriented actions and can process directly from homepage. Verify upload from click-on-stage file selector, drag-drop, clipboard image, and image URL all use one top display stage for pre-submit preview, in-progress animation, and final result compare. Verify free-user local browser history survives page refresh.
 
 **Acceptance Scenarios**:
 
 1. **Given** an authenticated session, **When** user opens `/`, **Then** primary CTA routes to dashboard and homepage displays the full upload/removal workbench.
 2. **Given** an unauthenticated visitor, **When** user opens `/`, **Then** page shows registration/login actions and the upload/removal workbench with gated submit behavior that prompts authentication.
-3. **Given** user provides an image via file picker, drag-drop area, clipboard paste, or URL input, **When** input is valid and before submit, **Then** UI renders immediate original-image preview in a single shared display stage placed above input controls.
-4. **Given** a valid previewed image, **When** user starts background removal, **Then** the same shared display stage enters processing state immediately and plays automatic leftward-mask animation so progress is visible before final output arrives.
-5. **Given** original and background-removed outputs are available, **When** processing succeeds, **Then** the same shared display stage transitions to final compare mode with manual scrubbing and without creating a separate result panel.
-6. **Given** any valid image dimension or viewport, **When** the shared display stage renders, **Then** its width and height are each capped at 600 px while preserving aspect ratio and responsive fit on smaller screens.
-7. **Given** a free-user processing result, **When** processing succeeds, **Then** result is recorded in browser-local history (client-side only) and is not written to paid-history backend tables.
+3. **Given** user clicks/taps the shared display stage, **When** no image is currently selected, **Then** the hidden file picker opens and accepts supported image files.
+4. **Given** user provides an image via stage-click file picker, drag-drop area, clipboard paste, or URL input, **When** input is valid and before submit, **Then** UI renders immediate original-image preview in the same shared display stage placed above input controls.
+5. **Given** a valid previewed image, **When** user starts background removal, **Then** the same shared display stage enters processing state immediately and plays automatic leftward-mask animation so progress is visible before final output arrives.
+6. **Given** original and background-removed outputs are available, **When** processing succeeds, **Then** the same shared display stage transitions to final compare mode with manual scrubbing and without creating a separate result panel.
+7. **Given** any valid image dimension or viewport, **When** the shared display stage renders, **Then** its width and height are each capped at 400 px while preserving aspect ratio and responsive fit on smaller screens.
+8. **Given** a free-user processing result, **When** processing succeeds, **Then** result is recorded in browser-local history (client-side only) and is not written to paid-history backend tables.
 
 ---
 
@@ -78,11 +79,11 @@ A paid user can process unlimited images (fair-use) and view/download/delete his
 
 ### User Story 4 - Billing and Admin Controls (Priority: P3)
 
-Admin can issue/revoke invite codes, manage users in a table-based admin panel, set user plan manually, and keep subscription state synchronized from payment webhooks.
+Admin can issue/revoke invite codes, manage users in a table-based admin panel, set user plan manually (including optional pro expiry), and keep subscription state synchronized from payment webhooks when Stripe mode is enabled.
 
 **Why this priority**: Operational control and reliable billing state are necessary for production operations.
 
-**Independent Test**: Create/revoke invite codes as admin, update a target user's role/status/plan from user-management table, and simulate payment webhook transitions (active, canceled, past_due) to verify entitlement updates and admin forced-pro entitlement.
+**Independent Test**: Create/revoke invite codes as admin, update a target user's role/status/plan/pro-expiry from user-management table, and simulate payment webhook transitions (active, canceled, past_due) to verify entitlement updates and admin forced-pro entitlement. Separately run with Stripe config disabled and confirm billing/checkout entry points are hidden while admin plan controls remain available.
 
 **Acceptance Scenarios**:
 
@@ -91,6 +92,24 @@ Admin can issue/revoke invite codes, manage users in a table-based admin panel, 
 3. **Given** an admin user, **When** they open user management panel, **Then** users are shown in a table with searchable/filterable columns for email, role, plan, status, and recent usage.
 4. **Given** an admin user edits another user's role, account status, or plan, **When** change is saved, **Then** new permissions/entitlements apply on next auth check and an audit event is recorded.
 5. **Given** an admin account, **When** entitlement is resolved, **Then** account is treated as paid (`pro`) by default and self-downgrade to free is blocked in admin tools.
+6. **Given** an admin sets a user's plan to `pro` with an expiry timestamp, **When** expiry is reached, **Then** entitlement automatically reverts to non-pro unless an active Stripe subscription or admin-forced override still applies.
+7. **Given** runtime Stripe configuration is missing, **When** any user opens dashboard/navigation, **Then** checkout/order/billing UI entry points are hidden and plan control is admin-managed only.
+
+---
+
+### User Story 5 - Queue-Driven Processing and Email Dispatch (Priority: P2)
+
+Image processing and outbound email delivery must be executed through queues so request APIs remain fast and retries/dead-letter handling are centralized.
+
+**Why this priority**: Queue-based execution reduces request timeouts, improves reliability under spikes, and isolates third-party failures (image service/email provider) from user-facing request latency.
+
+**Independent Test**: Submit process and magic-link requests under load and verify API returns quickly with accepted state, queue consumers execute jobs, retries occur on transient errors, and failed messages land in dead-letter queue with observability logs.
+
+**Acceptance Scenarios**:
+
+1. **Given** a valid image processing request, **When** API accepts it, **Then** a processing message is published to queue and job state transitions from `queued` -> terminal status by consumer.
+2. **Given** a valid magic-link request, **When** API accepts it, **Then** an email-send message is published to queue and email provider call is executed by consumer, not inline in request path.
+3. **Given** transient provider failure, **When** queue consumer retries are exhausted, **Then** message is moved to dead-letter queue and structured error/audit logs are emitted.
 
 ### Edge Cases
 
@@ -109,9 +128,13 @@ Admin can issue/revoke invite codes, manage users in a table-based admin panel, 
 - User has `prefers-reduced-motion` enabled; reveal animation must fall back to non-animated compare view.
 - User starts processing, then quickly switches input image; UI should cancel old animation state and re-bind to the latest request only.
 - Homepage workbench is opened in unauthenticated state; user preview can remain local but processing must not start until auth is valid.
-- Very wide/tall images should fit into the shared display stage without exceeding 600 px width or height.
+- Very wide/tall images should fit into the shared display stage without exceeding 400 px width or height.
 - Manual admin plan assignment and Stripe webhook updates can conflict; effective-plan precedence must be deterministic.
 - Admin should be prevented from changing their own effective plan from pro to free in admin tools.
+- Processing queue backlog spikes should not block request acceptance beyond timeout budgets.
+- Email provider temporary outage should trigger queued retries and DLQ fallback without leaking provider error details to end users.
+- Manual pro expiry timestamp lands during an active session; entitlement refresh should converge without requiring unsafe stale access.
+- Stripe credentials missing at boot/runtime should force admin-managed billing mode and suppress billing/checkout entry points.
 
 ## Requirements *(mandatory)*
 
@@ -132,7 +155,7 @@ Admin can issue/revoke invite codes, manage users in a table-based admin panel, 
 - **FR-013**: Paid-user processed assets MUST be stored and listed in account history.
 - **FR-014**: Paid users MUST be able to download and delete their own history items.
 - **FR-015**: Users MUST NOT access other users' history objects or metadata.
-- **FR-016**: System MUST maintain subscription state from payment webhook events.
+- **FR-016**: When Stripe mode is enabled, system MUST maintain subscription state from payment webhook events.
 - **FR-017**: System MUST downgrade entitlements when subscription is not active, with configurable grace policy.
 - **FR-018**: System MUST expose admin-only invite management endpoints/pages.
 - **FR-019**: System MUST apply rate limiting to registration, login, and processing endpoints.
@@ -162,11 +185,18 @@ Admin can issue/revoke invite codes, manage users in a table-based admin panel, 
 - **FR-043**: Every admin-initiated user-management mutation (role/status/plan) MUST generate a structured audit log entry including actor, target user, previous value, new value, and timestamp.
 - **FR-044**: Upload UX MUST use one shared display stage for preview-before-submit, processing animation, and final compare result (no separate preview/result containers).
 - **FR-045**: Shared display stage MUST be positioned above upload controls on homepage.
-- **FR-046**: Shared display stage MUST cap rendered width and height at 600 px each while preserving aspect ratio and responsive fit on smaller screens.
+- **FR-046**: Shared display stage MUST cap rendered width and height at 400 px each while preserving aspect ratio and responsive fit on smaller screens.
 - **FR-047**: Dashboard/admin information architecture MUST use horizontal top navigation with content stacked below to maximize content area.
 - **FR-048**: Admin user-management UI MUST use table layout (rows/columns) rather than card layout.
 - **FR-049**: Admin MUST be able to manually set user plan (`free`/`pro`) from the user-management panel.
 - **FR-050**: Admin accounts MUST always resolve to pro-tier entitlement for usage and history access; admin self-downgrade to free MUST be blocked in admin tooling.
+- **FR-051**: Shared display stage MUST act as the primary file selector trigger; clicking/tapping the stage opens image picker when no active drag/drop event is in progress.
+- **FR-052**: Image processing requests MUST publish jobs to a processing queue, and a queue consumer MUST execute background removal plus terminal status updates.
+- **FR-053**: Magic-link and other outbound transactional emails MUST publish send tasks to an email queue and be delivered by a queue consumer with retry + DLQ behavior.
+- **FR-054**: Admin manual `pro` assignment MUST support optional expiry datetime (`manualPlanExpiresAt`), and entitlement evaluation MUST demote expired manual grants automatically.
+- **FR-055**: If Stripe billing configuration is missing, system MUST hide billing/order/checkout UI and links for all users.
+- **FR-056**: In Stripe-disabled mode, user plan changes MUST be administered only via admin controls; Stripe webhook processing MUST be bypassed safely.
+- **FR-057**: Effective plan precedence MUST be deterministic: admin forced-pro > active Stripe pro > unexpired manual pro grant > free.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -175,8 +205,11 @@ Admin can issue/revoke invite codes, manage users in a table-based admin panel, 
 - **InviteRedemption**: Audit record linking invite usage to email/user/time/IP.
 - **AuthToken**: Single-use magic-link token hash with expiry and consumption status.
 - **Subscription**: Billing state record (plan, status, renewal/cancel timestamps, provider IDs).
+- **ManualPlanGrant**: Admin-managed plan override record with grant source, optional expiry, and audit metadata.
 - **DailyUsage**: Per-user per-day successful processing counter for free-plan enforcement.
 - **AssetJob**: Image processing job state and output metadata.
+- **ProcessingQueueMessage**: Queue payload for asynchronous image processing execution and retries.
+- **EmailQueueMessage**: Queue payload for asynchronous outbound email delivery and retries.
 - **AssetHistoryItem**: Paid-only persisted file metadata and object keys for retrieval and deletion.
 - **LocalHistoryItem**: Client-only history record for free users stored in browser persistence (not synchronized to backend).
 - **UserAdminActionLog**: Immutable audit record for admin user-management actions (role/status/plan updates).
@@ -192,7 +225,7 @@ Admin can issue/revoke invite codes, manage users in a table-based admin panel, 
 - **SC-002**: 100% of free accounts are blocked on the 11th successful request within the same calendar day.
 - **SC-003**: 95% of valid image jobs <= 10 MB complete with downloadable output in under 20 seconds.
 - **SC-004**: 100% of paid-user history items are access-controlled to the owning account in authorization tests.
-- **SC-005**: Subscription webhook changes are reflected in entitlement checks within 60 seconds.
+- **SC-005**: In Stripe-enabled mode, subscription webhook changes are reflected in entitlement checks within 60 seconds.
 - **SC-006**: At least 90% of first-time users can upload and download one processed image without support intervention.
 - **SC-007**: 95% of returning-user login flows (email-only magic link) complete within 60 seconds from submit to authenticated session.
 - **SC-008**: 95% of valid uploads from each input mode (file, drag-drop, clipboard paste, URL paste) complete successfully in usability testing.
@@ -203,5 +236,9 @@ Admin can issue/revoke invite codes, manage users in a table-based admin panel, 
 - **SC-013**: 100% of non-admin access attempts to admin user-management pages/endpoints are denied in authorization tests.
 - **SC-014**: 95% of admin user-list queries (with filters) return first page in under 2 seconds for datasets up to 10k users.
 - **SC-015**: 100% of tested homepage upload flows use one shared top display stage for preview, processing, and final compare (no duplicate preview/result panels).
-- **SC-016**: 100% of visual regression tests confirm shared display stage never exceeds 600 px width or height at supported breakpoints.
+- **SC-016**: 100% of visual regression tests confirm shared display stage never exceeds 400 px width or height at supported breakpoints.
 - **SC-017**: 100% of admin accounts resolve to `pro` entitlement in automated authorization/entitlement tests.
+- **SC-018**: 99% of accepted image process requests enqueue successfully in under 150 ms server-side time (excluding network latency).
+- **SC-019**: 99% of accepted magic-link email requests enqueue successfully in under 150 ms server-side time (excluding network latency).
+- **SC-020**: 100% of environments without Stripe config hide billing/order/checkout entry points in UI regression tests.
+- **SC-021**: 100% of manual pro grants with configured expiry auto-demote entitlement within 60 seconds after expiry in integration tests.

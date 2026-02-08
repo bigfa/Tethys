@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { GET as listAdminUsers } from "@/app/api/admin/users/route";
 import { PATCH as patchAdminUser } from "@/app/api/admin/users/[userId]/route";
 import { createSessionToken, SESSION_COOKIE_NAME } from "@/lib/auth/session";
+import { resolveEntitlement } from "@/lib/billing/entitlements";
 import { getEnv } from "@/lib/env";
 import {
   createUser,
@@ -188,5 +189,59 @@ describe("admin users management API", () => {
       error: { code: string; message: string };
     };
     expect(selfDemotePayload.error.code).toBe("INVALID_OPERATION");
+
+    const manualExpiryFuture = await patchAdminUser(
+      new Request(`http://localhost:3000/api/admin/users/${target.id}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          cookie
+        },
+        body: JSON.stringify({
+          plan: "pro",
+          manualPlanExpiresAt: "2099-01-01T00:00:00.000Z"
+        })
+      }),
+      {
+        params: Promise.resolve({
+          userId: target.id
+        })
+      }
+    );
+
+    expect(manualExpiryFuture.status).toBe(200);
+    const manualExpiryPayload = (await manualExpiryFuture.json()) as {
+      user: {
+        plan: "free" | "pro";
+        subscriptionProvider: "stripe" | "manual";
+        manualPlanExpiresAt: string | null;
+      };
+    };
+    expect(manualExpiryPayload.user.plan).toBe("pro");
+    expect(manualExpiryPayload.user.subscriptionProvider).toBe("manual");
+    expect(manualExpiryPayload.user.manualPlanExpiresAt).toBe("2099-01-01T00:00:00.000Z");
+
+    const manualExpiryPast = await patchAdminUser(
+      new Request(`http://localhost:3000/api/admin/users/${target.id}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          cookie
+        },
+        body: JSON.stringify({
+          plan: "pro",
+          manualPlanExpiresAt: "2020-01-01T00:00:00.000Z"
+        })
+      }),
+      {
+        params: Promise.resolve({
+          userId: target.id
+        })
+      }
+    );
+
+    expect(manualExpiryPast.status).toBe(200);
+    const entitlementAfterExpiry = await resolveEntitlement(target.id);
+    expect(entitlementAfterExpiry.plan).toBe("free");
   });
 });

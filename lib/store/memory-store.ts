@@ -14,6 +14,7 @@ import type {
   Plan,
   Role,
   SubscriptionRecord,
+  SubscriptionProvider,
   SubscriptionStatus,
   UserRecord
 } from "@/lib/store/types";
@@ -118,6 +119,7 @@ export function createUser(email: string, role: Role = "user"): UserRecord {
     status: "active",
     currentPeriodEnd: null,
     graceUntil: null,
+    manualPlanExpiresAt: null,
     updatedAt: timestamp
   };
   store.subscriptionsByUserId.set(user.id, subscription);
@@ -223,6 +225,8 @@ export function listUsersForAdmin(input: ListUsersForAdminInput): {
         accountStatus: user.deactivatedAt ? "suspended" : "active",
         plan: user.role === "admin" ? "pro" : subscription.plan,
         subscriptionStatus: subscription.status,
+        subscriptionProvider: subscription.provider,
+        manualPlanExpiresAt: subscription.manualPlanExpiresAt,
         todayUsageCount: usage?.successfulCount ?? 0,
         createdAt: user.createdAt,
         updatedAt: user.updatedAt,
@@ -420,6 +424,7 @@ export function getSubscription(userId: string): SubscriptionRecord {
     status: "active",
     currentPeriodEnd: null,
     graceUntil: null,
+    manualPlanExpiresAt: null,
     updatedAt: nowIso()
   };
   store.subscriptionsByUserId.set(userId, fallback);
@@ -431,23 +436,51 @@ export function upsertSubscription(
   plan: Plan,
   status: SubscriptionStatus,
   metadata?: {
+    provider?: SubscriptionProvider;
     providerCustomerId?: string | null;
     providerSubscriptionId?: string | null;
     currentPeriodEnd?: string | null;
     graceUntil?: string | null;
+    manualPlanExpiresAt?: string | null;
   }
 ): SubscriptionRecord {
   const store = getStore();
   const current = getSubscription(userId);
+  const provider =
+    metadata && Object.prototype.hasOwnProperty.call(metadata, "provider")
+      ? metadata.provider ?? current.provider
+      : current.provider;
+  const providerCustomerId =
+    metadata && Object.prototype.hasOwnProperty.call(metadata, "providerCustomerId")
+      ? metadata.providerCustomerId ?? null
+      : current.providerCustomerId;
+  const providerSubscriptionId =
+    metadata && Object.prototype.hasOwnProperty.call(metadata, "providerSubscriptionId")
+      ? metadata.providerSubscriptionId ?? null
+      : current.providerSubscriptionId;
+  const currentPeriodEnd =
+    metadata && Object.prototype.hasOwnProperty.call(metadata, "currentPeriodEnd")
+      ? metadata.currentPeriodEnd ?? null
+      : current.currentPeriodEnd;
+  const graceUntil =
+    metadata && Object.prototype.hasOwnProperty.call(metadata, "graceUntil")
+      ? metadata.graceUntil ?? null
+      : current.graceUntil;
+  const manualPlanExpiresAt =
+    metadata && Object.prototype.hasOwnProperty.call(metadata, "manualPlanExpiresAt")
+      ? metadata.manualPlanExpiresAt ?? null
+      : current.manualPlanExpiresAt;
 
   const next: SubscriptionRecord = {
     ...current,
+    provider,
     plan,
     status,
-    providerCustomerId: metadata?.providerCustomerId ?? current.providerCustomerId,
-    providerSubscriptionId: metadata?.providerSubscriptionId ?? current.providerSubscriptionId,
-    currentPeriodEnd: metadata?.currentPeriodEnd ?? current.currentPeriodEnd,
-    graceUntil: metadata?.graceUntil ?? current.graceUntil,
+    providerCustomerId,
+    providerSubscriptionId,
+    currentPeriodEnd,
+    graceUntil,
+    manualPlanExpiresAt,
     updatedAt: nowIso()
   };
 
@@ -509,6 +542,11 @@ export function createJob(input: {
 
   store.jobs.set(job.id, job);
   return job;
+}
+
+export function getJobById(jobId: string): AssetJobRecord | null {
+  const store = getStore();
+  return store.jobs.get(jobId) ?? null;
 }
 
 export function updateJob(

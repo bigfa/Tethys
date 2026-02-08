@@ -1,9 +1,11 @@
 import Link from "next/link";
 
 import { getServerSessionState } from "@/lib/auth/server-session";
+import { isStripeEnabled } from "@/lib/env";
 
 export default async function DashboardPage() {
   const session = await getServerSessionState();
+  const stripeEnabled = isStripeEnabled();
 
   return (
     <div className="stack" style={{ gap: "1rem" }}>
@@ -26,9 +28,11 @@ export default async function DashboardPage() {
           <Link href="/dashboard/history">
             <button className="secondary">History</button>
           </Link>
-          <Link href="/dashboard/billing">
-            <button className="secondary">Billing</button>
-          </Link>
+          {stripeEnabled ? (
+            <Link href="/dashboard/billing">
+              <button className="secondary">Billing</button>
+            </Link>
+          ) : null}
           {session.role === "admin" ? (
             <Link href="/dashboard/admin">
               <button className="secondary">Admin</button>

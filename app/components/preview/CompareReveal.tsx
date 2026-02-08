@@ -9,6 +9,8 @@ type CompareRevealProps = {
   alt?: string;
   durationMs?: number;
   processingCycleMs?: number;
+  onStageActivate?: () => void;
+  stageAriaLabel?: string;
 };
 
 function usePrefersReducedMotion() {
@@ -32,7 +34,9 @@ export function CompareReveal({
   isProcessing = false,
   alt = "Background removal comparison",
   durationMs = 1200,
-  processingCycleMs = 1800
+  processingCycleMs = 1800,
+  onStageActivate,
+  stageAriaLabel = "Select an image"
 }: CompareRevealProps) {
   const reducedMotion = usePrefersReducedMotion();
   const rafRef = useRef<number | null>(null);
@@ -109,9 +113,27 @@ export function CompareReveal({
   const showProcessingOverlay = isProcessing && !hasOutput;
   const showRevealLine = hasOutput || showProcessingOverlay;
 
+  const isClickable = typeof onStageActivate === "function";
+
   return (
     <div className="stack">
-      <div className="compare">
+      <div
+        className={`compare ${isClickable ? "compare--clickable" : ""}`}
+        role={isClickable ? "button" : undefined}
+        tabIndex={isClickable ? 0 : undefined}
+        aria-label={isClickable ? stageAriaLabel : undefined}
+        onClick={isClickable ? onStageActivate : undefined}
+        onKeyDown={
+          isClickable
+            ? (event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  onStageActivate();
+                }
+              }
+            : undefined
+        }
+      >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img className="compare__base" src={originalSrc} alt={alt} />
         {hasOutput ? (

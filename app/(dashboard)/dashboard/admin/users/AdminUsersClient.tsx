@@ -9,6 +9,8 @@ type AdminUserItem = {
   accountStatus: "active" | "suspended";
   plan: "free" | "pro";
   subscriptionStatus: "active" | "trialing" | "past_due" | "canceled" | "incomplete";
+  subscriptionProvider: "stripe" | "manual";
+  manualPlanExpiresAt: string | null;
   todayUsageCount: number;
   createdAt: string;
   updatedAt: string;
@@ -61,6 +63,34 @@ function formatDate(value: string | null) {
   return new Date(value).toLocaleString();
 }
 
+function toDateTimeLocal(value: string | null): string {
+  if (!value) {
+    return "";
+  }
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+
+  const offset = date.getTimezoneOffset();
+  const localTime = new Date(date.getTime() - offset * 60_000);
+  return localTime.toISOString().slice(0, 16);
+}
+
+function toIsoOrNull(localValue: string): string | null {
+  if (!localValue.trim()) {
+    return null;
+  }
+
+  const parsed = new Date(localValue);
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+
+  return parsed.toISOString();
+}
+
 export function AdminUsersClient({ currentUserId }: AdminUsersClientProps) {
   const [draftQuery, setDraftQuery] = useState<UserQuery>(defaultQuery);
   const [query, setQuery] = useState<UserQuery>(defaultQuery);
@@ -71,6 +101,7 @@ export function AdminUsersClient({ currentUserId }: AdminUsersClientProps) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [savingUserId, setSavingUserId] = useState<string | null>(null);
+  const [planExpiryDrafts, setPlanExpiryDrafts] = useState<Record<string, string>>({});
 
   const queryKey = useMemo(() => JSON.stringify(query), [query]);
 
@@ -117,6 +148,7 @@ export function AdminUsersClient({ currentUserId }: AdminUsersClientProps) {
       role?: "user" | "admin";
       status?: "active" | "suspended";
       plan?: "free" | "pro";
+      manualPlanExpiresAt?: string | null;
     }
   ) {
     setSavingUserId(userId);
@@ -138,6 +170,10 @@ export function AdminUsersClient({ currentUserId }: AdminUsersClientProps) {
 
       const updated = data.user as AdminUserItem;
       setItems((current) => current.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)));
+      setPlanExpiryDrafts((current) => ({
+        ...current,
+        [updated.id]: toDateTimeLocal(updated.manualPlanExpiresAt)
+      }));
       if (data.updated) {
         setMessage(`Updated ${updated.email}.`);
       }
@@ -264,6 +300,8 @@ export function AdminUsersClient({ currentUserId }: AdminUsersClientProps) {
                   <th>Status</th>
                   <th>Plan</th>
                   <th>Subscription</th>
+                  <th>Provider</th>
+                  <th>Pro Expiry</th>
                   <th>Today Usage</th>
                   <th>Created</th>
                   <th>Updated</th>
@@ -299,6 +337,8 @@ export function AdminUsersClient({ currentUserId }: AdminUsersClientProps) {
                         {item.role === "admin" ? <div className="muted">Forced Pro</div> : null}
                       </td>
                       <td>{item.subscriptionStatus}</td>
+                      <td>{item.subscriptionProvider}</td>
+                      <td>{formatDate(item.manualPlanExpiresAt)}</td>
                       <td>{item.todayUsageCount}</td>
                       <td>{formatDate(item.createdAt)}</td>
                       <td>{formatDate(item.updatedAt)}</td>
@@ -351,6 +391,52 @@ export function AdminUsersClient({ currentUserId }: AdminUsersClientProps) {
                             }
                           >
                             Set Free
+                          </button>
+                          <input
+                            type="datetime-local"
+                            value={planExpiryDrafts[item.id] ?? toDateTimeLocal(item.manualPlanExpiresAt)}
+                            onChange={(event) =>
+                              setPlanExpiryDrafts((current) => ({
+                                ...current,
+                                [item.id]: event.target.value
+                              }))
+                            }
+                            disabled={isSaving || item.role === "admin"}
+                            title="Optional expiry for manual Pro plan"
+                          />
+                          <button
+                            className="secondary"
+                            type="button"
+                            disabled={isSaving || item.role === "admin"}
+                            onClick={() => {
+                              const localValue =
+                                planExpiryDrafts[item.id] ?? toDateTimeLocal(item.manualPlanExpiresAt);
+                              const iso = toIsoOrNull(localValue);
+                              if (!iso) {
+                                setMessage("Set a valid expiry datetime first.");
+                                return;
+                              }
+
+                              onUpdateUser(item.id, {
+                                plan: "pro",
+                                manualPlanExpiresAt: iso
+                              }).catch(() => setMessage("Failed to update user."));
+                            }}
+                          >
+                            Set Pro Until
+                          </button>
+                          <button
+                            className="secondary"
+                            type="button"
+                            disabled={isSaving || item.role === "admin"}
+                            onClick={() =>
+                              onUpdateUser(item.id, {
+                                plan: "pro",
+                                manualPlanExpiresAt: null
+                              })
+                            }
+                          >
+                            Clear Expiry
                           </button>
                         </div>
                       </td>

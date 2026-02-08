@@ -5,19 +5,19 @@
 
 ## Summary
 
-Build a Next.js web app deployed on Cloudflare with invite-only email magic-link auth, free-tier image background removal (10/day, no server-side history), and paid-tier unlimited processing with saved history, plus a homepage-first UX that includes session-aware CTAs, multi-source upload inputs (file/drop/paste/url), one unified top display stage (preview + processing + result, max 600x600), client-local free history, horizontal dashboard navigation, and a dedicated table-based admin user-management panel with manual plan assignment.
+Build a Next.js web app deployed on Cloudflare with invite-only email magic-link auth, free-tier image background removal (10/day, no server-side history), and paid-tier unlimited processing with saved history, plus a homepage-first UX that includes session-aware CTAs, multi-source upload inputs (stage-click picker/drop/paste/url), one unified top display stage (preview + processing + result, max 400x400), client-local free history, queue-driven processing/email execution, horizontal dashboard navigation, and a dedicated table-based admin user-management panel with manual plan assignment + optional pro expiry.
 
 ## Technical Context
 
 **Language/Version**: TypeScript 5.x, Node.js 20, Next.js App Router 15.x  
-**Primary Dependencies**: `next`, `react`, `zod`, `drizzle-orm`, `jose`, `stripe`, `resend`, Cloudflare bindings (`@cloudflare/next-on-pages`)  
+**Primary Dependencies**: `next`, `react`, `zod`, `drizzle-orm`, `jose`, `stripe` (optional mode), `resend`, Cloudflare bindings (`@cloudflare/next-on-pages`)  
 **Browser APIs**: Clipboard API, Drag and Drop API, localStorage (or IndexedDB fallback), `prefers-reduced-motion` media query, `requestAnimationFrame`  
-**Storage**: Cloudflare D1 (relational metadata), Cloudflare R2 (paid history files), Cloudflare Images transforms  
+**Storage**: Cloudflare D1 (relational metadata), Cloudflare R2 (paid history files), Cloudflare Queues (processing/email async tasks), Cloudflare Images transforms  
 **Testing**: Vitest (unit), Playwright (E2E), API integration tests for auth/quota/billing flows  
 **Target Platform**: Cloudflare Workers/Pages runtime for Next.js deployment  
 **Project Type**: Web application (single Next.js repo with server routes)  
 **Performance Goals**: p95 processing latency < 20s for <=10 MB images; auth roundtrip < 2m including email click  
-**Constraints**: Daily quota correctness for free tier; secure token handling; bounded cost under abuse; robust URL-ingestion handling for CORS/reachability failures; reduced-motion accessible animation fallbacks; homepage uploader must be auth-gated for processing while still supporting pre-submit preview; unified display stage must stay within 600x600 bounds; plan resolution must define deterministic precedence between billing, manual admin assignment, and admin forced-pro  
+**Constraints**: Daily quota correctness for free tier; secure token handling; bounded cost under abuse; robust URL-ingestion handling for CORS/reachability failures; reduced-motion accessible animation fallbacks; homepage uploader must be auth-gated for processing while still supporting pre-submit preview; shared display stage acts as click-to-upload trigger and must stay within 400x400 bounds; processing/email paths must run through queues with retry/DLQ; plan resolution must define deterministic precedence between billing, manual admin assignment (with expiry), and admin forced-pro; system must support Stripe-disabled admin-managed mode  
 **Scale/Scope**: Initial production target 10k-100k image jobs/month
 
 ## Constitution Check
@@ -62,18 +62,18 @@ app/
 │   ├── dashboard/admin/page.tsx        # Admin overview (invite controls + user-management entry)
 │   ├── dashboard/admin/users/page.tsx  # Admin user management table page
 │   ├── dashboard/history/page.tsx      # Paid-user history list
-│   └── dashboard/billing/page.tsx      # Subscription management
+│   └── dashboard/billing/page.tsx      # Subscription management (hidden when Stripe is disabled)
 ├── api/
 │   ├── auth/request-link/route.ts      # Magic link request (login + registration)
 │   ├── auth/verify-link/route.ts       # Magic link verification
 │   ├── invites/route.ts                # Invite create (POST) + revoke (DELETE)
-│   ├── images/process/route.ts         # Background removal endpoint
+│   ├── images/process/route.ts         # Background removal endpoint (enqueue-only)
 │   ├── history/route.ts                # History list (GET)
 │   ├── history/[itemId]/route.ts       # History delete (DELETE)
 │   ├── admin/users/route.ts            # Admin user list/search/filter
 │   ├── admin/users/[userId]/route.ts   # Admin user role/status/plan mutations
 │   ├── account/route.ts                # Account deletion (DELETE)
-│   └── webhooks/stripe/route.ts        # Stripe webhook receiver
+│   └── webhooks/stripe/route.ts        # Stripe webhook receiver (active only in Stripe-enabled mode)
 └── components/
     ├── error-states/                   # Shared error UI components
     ├── uploader/                       # Homepage workbench (picker/drop/paste/url + unified top display stage)
@@ -87,6 +87,10 @@ lib/
 │   ├── entitlements.ts                 # Plan entitlement checks (billing/manual/admin-forced rules)
 │   ├── stripe-sync.ts                  # Webhook → subscription upsert
 │   └── grace-period.ts                 # Downgrade grace logic
+├── queues/
+│   ├── enqueue-process.ts              # Publish image process tasks to queue
+│   ├── enqueue-email.ts                # Publish outbound email tasks to queue
+│   └── consumers/                      # Queue consumer handlers (process/email + retry/DLQ)
 ├── images/process-image.ts             # CF Images adapter
 ├── input/
 │   ├── normalize-image-input.ts        # Convert paste/drop/url sources into File-like payload
@@ -117,6 +121,9 @@ tests/
 ├── unit/
 ├── integration/
 └── e2e/
+
+workers/
+└── queue-consumers/                    # Cloudflare Queue consumer workers
 ```
 
 **Structure Decision**: Single Next.js web project with route handlers for backend functionality to keep deployment and ownership simple.
@@ -130,11 +137,15 @@ tests/
 - Decide browser-local history retention policy (count/size cap + eviction).
 - Decide URL ingestion strategy (direct client fetch with fallback error handling vs proxy endpoint).
 - Specify unified display-stage interaction model (preview -> processing -> result in one container).
-- Specify shared display-stage sizing policy (positioned above controls, max 600x600, responsive scaling).
+- Specify shared display-stage sizing policy (positioned above controls, max 400x400, responsive scaling).
+- Specify stage-click upload behavior and interaction precedence versus drag-drop/paste events.
 - Specify homepage uploader auth-gating behavior for unauthenticated visitors.
 - Specify dashboard/admin layout IA shift from sidebar to horizontal top navigation.
 - Specify admin user-table columns/actions and safe mutation rules (self-demotion prevention, self-plan downgrade prevention).
 - Specify effective-plan precedence rules for billing webhook state vs manual admin assignment vs admin forced-pro.
+- Specify queue topology (processing queue, email queue, retry policy, DLQ and alerting).
+- Specify manual pro-expiry semantics and scheduled demotion behavior.
+- Specify Stripe-disabled operation mode (feature flags, hidden billing routes, admin-managed plan updates).
 
 ## Phase 1 Design Deliverables
 
@@ -161,7 +172,11 @@ No constitution violations identified at planning time.
 - Changed interaction model so upload/removal workbench lives on homepage instead of dashboard-only.
 - Added pre-submit image preview requirement and immediate in-progress animation requirement.
 - Added admin user-management panel scope (user list/search/filter + role/status mutation + audit logging).
-- Consolidated preview/processing/result into one shared top display stage with max 600x600 bounds.
+- Consolidated preview/processing/result into one shared top display stage with max 400x400 bounds.
+- Added click-on-stage image selection as the default file-picker entrypoint.
 - Switched dashboard/admin navigation to horizontal top menu with content stacked below.
 - Changed admin user management presentation to table-first layout.
 - Expanded admin mutations to include manual plan assignment and added admin forced-pro entitlement rule.
+- Added queue-first architecture for image processing and outbound email delivery.
+- Added optional manual pro-expiry field and deterministic expiry demotion behavior.
+- Added Stripe-disabled admin-managed billing mode and conditional UI/API behavior.

@@ -64,6 +64,7 @@ export const subscriptions = sqliteTable(
     status: text("status").notNull().default("active"),
     currentPeriodEnd: text("current_period_end"),
     graceUntil: text("grace_until"),
+    manualPlanExpiresAt: text("manual_plan_expires_at"),
     updatedAt: text("updated_at").notNull()
   },
   (table) => ({

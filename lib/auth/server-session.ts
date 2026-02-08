@@ -1,8 +1,9 @@
 import { cookies } from "next/headers";
 
 import { getEnv } from "@/lib/env";
+import { resolveEntitlement } from "@/lib/billing/entitlements";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth/session";
-import { getSubscription, getUserById } from "@/lib/store/store";
+import { getUserById } from "@/lib/store/store";
 
 export type ServerSessionState = {
   isAuthenticated: boolean;
@@ -29,10 +30,7 @@ export async function getServerSessionState(): Promise<ServerSessionState> {
     };
   }
 
-  const [user, subscription] = await Promise.all([
-    getUserById(session.userId),
-    getSubscription(session.userId)
-  ]);
+  const user = await getUserById(session.userId);
 
   if (!user || user.deactivatedAt) {
     return {
@@ -40,11 +38,13 @@ export async function getServerSessionState(): Promise<ServerSessionState> {
     };
   }
 
+  const entitlement = await resolveEntitlement(session.userId);
+
   return {
     isAuthenticated: true,
     email: user.email,
     userId: user.id,
     role: user.role,
-    plan: user.role === "admin" || subscription.plan === "pro" ? "pro" : "free"
+    plan: entitlement.plan
   };
 }

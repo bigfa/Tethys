@@ -24,6 +24,7 @@ type ProcessResult = {
   jobId: string;
   status: string;
   downloadUrl?: string;
+  errorCode?: string | null;
   quota?: {
     used: number;
     remaining: number;
@@ -40,6 +41,9 @@ type ProcessPayload = {
   compareOriginalSrc: string;
   historyPreviewSrc: string;
 };
+
+const JOB_POLL_INTERVAL_MS = 900;
+const JOB_POLL_MAX_ATTEMPTS = 70;
 
 function sourceLabel(source: UploadInputSource | null): string {
   if (source === "drop") {
@@ -81,6 +85,7 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
 
   const normalizedUrl = useMemo(() => normalizeImageUrlInput(urlInput), [urlInput]);
   const stageOriginalSrc = compareOriginalSrc ?? selectedPreviewSrc ?? normalizedUrl ?? null;
+  const stageInputHint = "Click stage to upload, or drag/drop, paste image, and paste URL.";
 
   const clearObjectPreview = useCallback(() => {
     if (previewObjectUrlRef.current) {
@@ -178,6 +183,35 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
   }, [setSelectionFromFile, setSelectionFromUrl]);
 
   async function sendProcessRequest(compareOriginalPreview: string): Promise<ProcessPayload | null> {
+    async function pollQueuedJob(jobId: string): Promise<ProcessResult | null> {
+      for (let attempt = 0; attempt < JOB_POLL_MAX_ATTEMPTS; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, JOB_POLL_INTERVAL_MS));
+
+        const statusResponse = await fetch(`/api/images/jobs/${jobId}`);
+        const statusData = (await statusResponse.json()) as unknown;
+        if (!statusResponse.ok) {
+          const errorMessage: string =
+            typeof statusData === "object" &&
+            statusData !== null &&
+            "error" in statusData &&
+            typeof (statusData as { error?: { message?: string } }).error?.message === "string"
+              ? (statusData as { error?: { message?: string } }).error?.message ??
+                "Failed to fetch processing status."
+              : "Failed to fetch processing status.";
+          setMessage(errorMessage);
+          return null;
+        }
+
+        const statusResult = statusData as ProcessResult;
+        if (statusResult.status === "succeeded" || statusResult.status === "failed") {
+          return statusResult;
+        }
+      }
+
+      setMessage("Processing is taking longer than expected. Please try again shortly.");
+      return null;
+    }
+
     if (selectedFile) {
       const formData = new FormData();
       formData.set("image", selectedFile);
@@ -192,8 +226,15 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
         return null;
       }
 
+      const initial = data as ProcessResult;
+      const finalResult =
+        initial.status === "succeeded" ? initial : await pollQueuedJob(initial.jobId);
+      if (!finalResult) {
+        return null;
+      }
+
       return {
-        processed: data as ProcessResult,
+        processed: finalResult,
         source: selectedSource ?? "file",
         compareOriginalSrc: compareOriginalPreview,
         historyPreviewSrc: await toDataUrl(selectedFile)
@@ -220,8 +261,14 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
       return null;
     }
 
+    const initial = data as ProcessResult;
+    const finalResult = initial.status === "succeeded" ? initial : await pollQueuedJob(initial.jobId);
+    if (!finalResult) {
+      return null;
+    }
+
     return {
-      processed: data as ProcessResult,
+      processed: finalResult,
       source: "url",
       compareOriginalSrc: normalizedUrl,
       historyPreviewSrc: normalizedUrl
@@ -260,6 +307,14 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
       }
 
       const { processed, source, compareOriginalSrc: resolvedOriginal, historyPreviewSrc } = payload;
+
+      if (processed.status === "failed") {
+        setResult(processed);
+        setCompareOriginalSrc(resolvedOriginal);
+        setCompareOutputSrc(null);
+        setMessage("Background removal failed. Please retry with another image.");
+        return;
+      }
 
       setResult(processed);
       setCompareOriginalSrc(resolvedOriginal);
@@ -326,6 +381,10 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
     setSelectionFromFile(candidate, "drop");
   }
 
+  function onStageActivate() {
+    fileInputRef.current?.click();
+  }
+
   function openLocalHistory(item: LocalHistoryItem) {
     cancelInFlight();
     setResult({
@@ -371,19 +430,52 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
           One display stage for preview, processing animation, and final compare.
         </p>
 
-        <div className="workbench-stage">
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          onChange={onFileInputChange}
+          style={{ display: "none" }}
+        />
+
+        <div
+          className={`workbench-stage ${isDragOver ? "is-dragover" : ""}`}
+          onDragOver={(event) => {
+            event.preventDefault();
+            setIsDragOver(true);
+          }}
+          onDragLeave={() => setIsDragOver(false)}
+          onDrop={onDrop}
+        >
           {stageOriginalSrc ? (
             <CompareReveal
               originalSrc={stageOriginalSrc}
               outputSrc={compareOutputSrc}
               isProcessing={processing}
+              onStageActivate={onStageActivate}
+              stageAriaLabel="Click to choose another image"
             />
           ) : (
-            <div className="workbench-stage__placeholder">
+            <button
+              className="workbench-stage__placeholder"
+              type="button"
+              onClick={onStageActivate}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  onStageActivate();
+                }
+              }}
+              aria-label="Choose image file"
+            >
               Select an image to preview here.
-            </div>
+            </button>
           )}
         </div>
+
+        <p className="muted" style={{ margin: 0 }}>
+          {stageInputHint}
+        </p>
 
         {result ? (
           <p className="muted" style={{ margin: 0 }}>
@@ -420,20 +512,8 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
         >
           <p style={{ margin: 0, fontWeight: 600 }}>Drop image here</p>
           <p className="muted" style={{ margin: 0 }}>
-            or pick a file / press Cmd+V (Ctrl+V) to paste from clipboard
+            Click the preview stage to pick file, or press Cmd+V (Ctrl+V) to paste from clipboard
           </p>
-          <div className="row">
-            <button className="primary" onClick={() => fileInputRef.current?.click()} type="button">
-              Upload Image
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              onChange={onFileInputChange}
-              style={{ display: "none" }}
-            />
-          </div>
         </div>
 
         <div className="stack" style={{ gap: "0.35rem" }}>

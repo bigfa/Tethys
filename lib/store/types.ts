@@ -35,16 +35,19 @@ export type AuthTokenRecord = {
   createdAt: string;
 };
 
+export type SubscriptionProvider = "stripe" | "manual";
+
 export type SubscriptionRecord = {
   id: string;
   userId: string;
-  provider: "stripe";
+  provider: SubscriptionProvider;
   providerCustomerId: string | null;
   providerSubscriptionId: string | null;
   plan: Plan;
   status: SubscriptionStatus;
   currentPeriodEnd: string | null;
   graceUntil: string | null;
+  manualPlanExpiresAt: string | null;
   updatedAt: string;
 };
 
@@ -97,6 +100,8 @@ export type AdminUserListItem = {
   accountStatus: AccountStatus;
   plan: Plan;
   subscriptionStatus: SubscriptionStatus;
+  subscriptionProvider: SubscriptionProvider;
+  manualPlanExpiresAt: string | null;
   todayUsageCount: number;
   createdAt: string;
   updatedAt: string;

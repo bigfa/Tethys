@@ -2,15 +2,20 @@ export const runtime = "edge";
 
 import Stripe from "stripe";
 
-import { getEnv } from "@/lib/env";
+import { getEnv, isStripeEnabled } from "@/lib/env";
 import { errorResponse, jsonResponse } from "@/lib/http";
 import { logger } from "@/lib/observability/logger";
 import { syncStripeEvent } from "@/lib/billing/stripe-sync";
 
 export async function POST(request: Request) {
   const env = getEnv();
-  if (!env.STRIPE_SECRET_KEY || !env.STRIPE_WEBHOOK_SECRET) {
-    return errorResponse(400, "MISSING_CONFIG", "Stripe webhook configuration is missing.");
+  if (!isStripeEnabled(env)) {
+    logger.info("stripe_webhook_ignored_no_config");
+    return jsonResponse({
+      received: true,
+      handled: false,
+      mode: "admin_managed"
+    });
   }
 
   const signature = request.headers.get("Stripe-Signature");
@@ -19,11 +24,13 @@ export async function POST(request: Request) {
   }
 
   const payload = await request.text();
+  const stripeSecretKey = env.STRIPE_SECRET_KEY as string;
+  const stripeWebhookSecret = env.STRIPE_WEBHOOK_SECRET as string;
 
   let event: Stripe.Event;
   try {
-    const stripe = new Stripe(env.STRIPE_SECRET_KEY);
-    event = stripe.webhooks.constructEvent(payload, signature, env.STRIPE_WEBHOOK_SECRET);
+    const stripe = new Stripe(stripeSecretKey);
+    event = stripe.webhooks.constructEvent(payload, signature, stripeWebhookSecret);
   } catch (error) {
     logger.warn("stripe_webhook_signature_failed", {
       message: error instanceof Error ? error.message : "unknown_error"

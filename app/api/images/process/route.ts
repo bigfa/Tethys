@@ -4,14 +4,17 @@ import { z } from "zod";
 
 import { getCurrentSessionUser } from "@/lib/auth/current-user";
 import { resolveEntitlement } from "@/lib/billing/entitlements";
+import { getCloudflareEnvBindings } from "@/lib/cloudflare";
 import { errorResponse, jsonResponse } from "@/lib/http";
 import { fetchImageFileFromUrl } from "@/lib/input/url-ingest";
+import { processImage, validateInputImage } from "@/lib/images/process-image";
 import { logger } from "@/lib/observability/logger";
+import { enqueueImageProcessTask } from "@/lib/queues/enqueue-process";
 import { evaluateQuota } from "@/lib/quota/check-quota";
 import { consumeFreeUsage } from "@/lib/quota/free-daily-usage";
 import { consumeRateLimit } from "@/lib/security/rate-limit";
-import { processImage, validateInputImage } from "@/lib/images/process-image";
 import { createHistoryItem, storeHistoryObjects } from "@/lib/storage/history-store";
+import { removeQueuedObject, storeQueuedInput } from "@/lib/storage/queued-job-artifacts";
 import { createJob, updateJob } from "@/lib/store/store";
 
 function toDataUrl(bytes: Uint8Array, mime: string) {
@@ -125,20 +128,84 @@ export async function POST(request: Request) {
     userId: auth.user.id,
     inputMime: image.type,
     inputSizeBytes: image.size,
-    status: quota.softQueued ? "queued" : "processing"
+    status: "queued"
   });
+
+  const envBindings = getCloudflareEnvBindings();
+  const queueReady = Boolean(envBindings.PROCESSING_QUEUE && envBindings.HISTORY);
+
+  if (queueReady) {
+    const inputBytes = new Uint8Array(await image.arrayBuffer());
+    const inputKey = await storeQueuedInput({
+      userId: auth.user.id,
+      jobId: job.id,
+      bytes: inputBytes,
+      mime: image.type
+    });
+
+    if (inputKey) {
+      const enqueue = await enqueueImageProcessTask({
+        jobId: job.id,
+        userId: auth.user.id,
+        inputKey,
+        inputMime: image.type,
+        inputSizeBytes: image.size
+      });
+
+      if (enqueue.enqueued) {
+        return jsonResponse({
+          jobId: job.id,
+          status: "queued",
+          quota: {
+            used: quota.used,
+            remaining: entitlement.plan === "pro" ? -1 : quota.remaining
+          }
+        });
+      }
+
+      await removeQueuedObject(inputKey);
+      logger.warn("process_queue_fallback_inline", {
+        jobId: job.id,
+        userId: auth.user.id,
+        reason: enqueue.reason ?? "unknown"
+      });
+    }
+  }
 
   if (quota.softQueued) {
     logger.warn("job_soft_queued", { userId: auth.user.id, jobId: job.id });
   }
 
-  const result = await processImage(image);
+  await updateJob(job.id, {
+    status: "processing"
+  });
+
+  let result: Awaited<ReturnType<typeof processImage>>;
+  try {
+    result = await processImage(image);
+  } catch (error) {
+    await updateJob(job.id, {
+      status: "failed",
+      errorCode: "PROCESSING_FAILED",
+      completedAt: new Date().toISOString()
+    });
+
+    logger.error("inline_processing_failed", {
+      userId: auth.user.id,
+      jobId: job.id,
+      error: error instanceof Error ? error.message : "unknown"
+    });
+
+    return errorResponse(502, "PROCESSING_FAILED", "Background removal failed.");
+  }
+
   const downloadUrl = toDataUrl(result.output, result.mime);
 
   await updateJob(job.id, {
     status: "succeeded",
     outputMime: result.mime,
     outputSizeBytes: result.output.byteLength,
+    errorCode: null,
     completedAt: new Date().toISOString()
   });
 

@@ -1,4 +1,18 @@
+import { isStripeEnabled } from "@/lib/env";
+
 export default function BillingPage() {
+  if (!isStripeEnabled()) {
+    return (
+      <div className="card stack">
+        <h1 style={{ margin: 0 }}>Billing</h1>
+        <p className="muted" style={{ margin: 0 }}>
+          Stripe is not configured in this environment. Plan changes are managed by admins in User
+          Management.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="card stack">
       <h1 style={{ margin: 0 }}>Billing</h1>

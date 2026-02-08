@@ -82,13 +82,13 @@ description: "Task list for feature 001 implementation"
 
 ## Phase 4A: User Story 2A - Homepage-First Workbench and Unified Display Stage (Priority: P1)
 
-**Goal**: Fix homepage CTA behavior for logged-in users and deliver homepage-first upload interactions (picker/drop/paste/url), one top display stage for preview+processing+result, free-tier local browser history, and compare/reveal transition animation with constrained display bounds.
+**Goal**: Fix homepage CTA behavior for logged-in users and deliver homepage-first upload interactions (stage-click picker/drop/paste/url), one top display stage for preview+processing+result, free-tier local browser history, and compare/reveal transition animation with constrained display bounds.
 
-**Independent Test**: Logged-in user opening `/` sees dashboard-first CTA and full homepage workbench; upload works via file, drop, clipboard paste, and URL; one top display stage shows preview before submit, processing animation after submit, then final compare result; display stage never exceeds 600x600; free-user local history survives refresh.
+**Independent Test**: Logged-in user opening `/` sees dashboard-first CTA and full homepage workbench; upload works via stage click, drop, clipboard paste, and URL; one top display stage shows preview before submit, processing animation after submit, then final compare result; display stage never exceeds 400x400; free-user local history survives refresh.
 
 - [ ] T059 [US2A] Implement session-aware homepage CTA logic in `/Users/rich/Projects/Tethys/app/(marketing)/page.tsx`
 - [ ] T060 [US2A] Update shared header auth-action behavior in `/Users/rich/Projects/Tethys/app/layout.tsx` (authenticated users see dashboard/account actions instead of register-first prompts)
-- [ ] T061 [US2A] Refactor homepage uploader entry interactions (file picker + drag-drop + clipboard image paste + URL input) in `/Users/rich/Projects/Tethys/app/(marketing)/page.tsx`
+- [ ] T061 [US2A] Refactor homepage uploader entry interactions (stage-click file picker + drag-drop + clipboard image paste + URL input) in `/Users/rich/Projects/Tethys/app/components/uploader/HomeUploadWorkbench.tsx`
 - [ ] T062 [US2A] Add image input normalization helpers for paste/drop/url in `/Users/rich/Projects/Tethys/lib/input/normalize-image-input.ts` and `/Users/rich/Projects/Tethys/lib/input/url-ingest.ts`
 - [ ] T063 [US2A] Implement free-user browser-local history persistence in `/Users/rich/Projects/Tethys/lib/client/local-history.ts`
 - [ ] T064 [US2A] Render free-user local history rail/card list in `/Users/rich/Projects/Tethys/app/(marketing)/page.tsx`
@@ -96,13 +96,15 @@ description: "Task list for feature 001 implementation"
 - [ ] T066 [US2A] Add reduced-motion fallback behavior for reveal animation in `/Users/rich/Projects/Tethys/app/components/preview/CompareReveal.tsx`
 - [ ] T067 [US2A] Add integration tests for session-aware homepage CTA and multi-input upload flows in `/Users/rich/Projects/Tethys/tests/integration/ui.session-aware-upload.test.ts`
 - [ ] T068 [US2A] Add unit tests for local free-history persistence and eviction policy in `/Users/rich/Projects/Tethys/tests/unit/local-history.test.ts`
-- [ ] T069 [US2A] Implement pre-submit image preview state (all input modes) in unified top display stage in `/Users/rich/Projects/Tethys/app/(marketing)/page.tsx`
-- [ ] T070 [US2A] Implement immediate processing-state animation lifecycle (submit -> success/failure transition) in the same display stage in `/Users/rich/Projects/Tethys/app/components/preview/CompareReveal.tsx` and `/Users/rich/Projects/Tethys/app/(marketing)/page.tsx`
-- [ ] T071 [US2A] Add unauthenticated homepage submit-gating while preserving local preview in `/Users/rich/Projects/Tethys/app/(marketing)/page.tsx`
+- [ ] T069 [US2A] Implement pre-submit image preview state (all input modes) in unified top display stage in `/Users/rich/Projects/Tethys/app/components/uploader/HomeUploadWorkbench.tsx`
+- [ ] T070 [US2A] Implement immediate processing-state animation lifecycle (submit -> success/failure transition) in the same display stage in `/Users/rich/Projects/Tethys/app/components/preview/CompareReveal.tsx` and `/Users/rich/Projects/Tethys/app/components/uploader/HomeUploadWorkbench.tsx`
+- [ ] T071 [US2A] Add unauthenticated homepage submit-gating while preserving local preview in `/Users/rich/Projects/Tethys/app/components/uploader/HomeUploadWorkbench.tsx`
 - [ ] T072 [US2A] Add integration tests for pre-submit preview and in-progress animation timing in `/Users/rich/Projects/Tethys/tests/integration/ui.home-upload-animation.test.ts`
-- [ ] T077 [US2A] Remove separate preview/result cards and consolidate into one shared top display container in `/Users/rich/Projects/Tethys/app/(marketing)/page.tsx`
-- [ ] T078 [US2A] Enforce shared display max-width/max-height 600px with responsive scaling styles in `/Users/rich/Projects/Tethys/app/globals.css`
-- [ ] T079 [US2A] Add integration/visual tests for shared top display behavior and 600x600 bounds in `/Users/rich/Projects/Tethys/tests/integration/ui.home-display-bounds.test.ts`
+- [ ] T077 [US2A] Remove separate preview/result cards and consolidate into one shared top display container in `/Users/rich/Projects/Tethys/app/components/uploader/HomeUploadWorkbench.tsx`
+- [ ] T078 [US2A] Enforce shared display max-width/max-height 400px with responsive scaling styles in `/Users/rich/Projects/Tethys/app/globals.css`
+- [ ] T079 [US2A] Add integration/visual tests for shared top display behavior and 400x400 bounds in `/Users/rich/Projects/Tethys/tests/integration/ui.home-display-bounds.test.ts`
+- [ ] T083 [US2A] Integrate upload selector into the shared display stage so clicking/tapping preview opens file picker in `/Users/rich/Projects/Tethys/app/components/uploader/HomeUploadWorkbench.tsx`
+- [ ] T084 [US2A] Add integration test for stage-click upload trigger and keyboard accessibility in `/Users/rich/Projects/Tethys/tests/integration/ui.stage-click-upload.test.ts`
 
 **Checkpoint**: Homepage/login-state behavior and upload UX reach production quality baseline.
 
@@ -126,11 +128,26 @@ description: "Task list for feature 001 implementation"
 
 ---
 
+## Phase 5A: User Story 5 - Queue-Driven Processing and Email Dispatch (Priority: P2)
+
+**Goal**: Execute image processing and outbound transactional email through queues with retry/DLQ handling while keeping request APIs responsive.
+
+**Independent Test**: Process-image and request-link APIs return accepted responses quickly; queue consumers complete jobs; transient failures retry then move to DLQ with structured logs.
+
+- [ ] T090 [US5] Add queue producer utilities for processing/email tasks in `/Users/rich/Projects/Tethys/lib/queues/enqueue-process.ts` and `/Users/rich/Projects/Tethys/lib/queues/enqueue-email.ts`
+- [ ] T091 [US5] Refactor `/api/images/process` and `/api/auth/request-link` to enqueue tasks instead of inline provider execution in `/Users/rich/Projects/Tethys/app/api/images/process/route.ts` and `/Users/rich/Projects/Tethys/app/api/auth/request-link/route.ts`
+- [ ] T092 [US5] Add Cloudflare Queue consumers for image processing and email delivery in `/Users/rich/Projects/Tethys/workers/queue-consumers/`
+- [ ] T093 [US5] Add queue retry/DLQ observability and failure-handling integration tests in `/Users/rich/Projects/Tethys/tests/integration/queues.reliability.test.ts`
+
+**Checkpoint**: Queue-backed async execution stable for processing and email.
+
+---
+
 ## Phase 6: User Story 4 - Billing and Admin Controls (Priority: P3)
 
-**Goal**: Keep entitlements synced from Stripe webhook events and finalize admin operations, including table-based user management and manual plan assignment.
+**Goal**: Keep entitlements synced from Stripe webhook events (when enabled) and finalize admin operations, including table-based user management, manual plan assignment with optional expiry, and Stripe-disabled admin-managed mode.
 
-**Independent Test**: Webhook events drive plan state transitions that immediately change entitlement checks; admin can list/search/filter users in table format and update role/status/plan from user management panel with proper authorization, audit records, and admin forced-pro behavior.
+**Independent Test**: Webhook events drive plan state transitions that immediately change entitlement checks; admin can list/search/filter users in table format and update role/status/plan/pro-expiry from user management panel with proper authorization, audit records, and admin forced-pro behavior. In Stripe-disabled mode, billing/order entry points are hidden while admin plan controls remain active.
 
 - [ ] T044 [US4] Implement Stripe webhook endpoint in `/Users/rich/Projects/Tethys/app/api/webhooks/stripe/route.ts`
 - [ ] T045 [US4] Implement subscription upsert logic in `/Users/rich/Projects/Tethys/lib/billing/stripe-sync.ts`
@@ -148,6 +165,11 @@ description: "Task list for feature 001 implementation"
 - [ ] T080 [US4] Implement manual plan assignment persistence and effective-plan resolution rules in `/Users/rich/Projects/Tethys/lib/store/store.ts` and `/Users/rich/Projects/Tethys/lib/billing/entitlements.ts`
 - [ ] T081 [US4] Enforce admin forced-pro entitlement and self-downgrade guard in admin APIs/UI in `/Users/rich/Projects/Tethys/app/api/admin/users/[userId]/route.ts` and `/Users/rich/Projects/Tethys/app/(dashboard)/dashboard/admin/users/page.tsx`
 - [ ] T082 [US4] Add integration tests for manual plan updates, webhook precedence, and admin forced-pro behavior in `/Users/rich/Projects/Tethys/tests/integration/admin.users-management.test.ts` and `/Users/rich/Projects/Tethys/tests/integration/billing.downgrade-grace.test.ts`
+- [ ] T085 [US4] Add optional `manualPlanExpiresAt` to admin plan mutation API and persistence model in `/Users/rich/Projects/Tethys/app/api/admin/users/[userId]/route.ts`, `/Users/rich/Projects/Tethys/lib/store/store.ts`, and `/Users/rich/Projects/Tethys/lib/store/types.ts`
+- [ ] T086 [US4] Implement entitlement precedence with manual-plan expiry evaluation in `/Users/rich/Projects/Tethys/lib/billing/entitlements.ts`
+- [ ] T087 [US4] Hide billing/order/checkout navigation and related UI when Stripe config is missing in `/Users/rich/Projects/Tethys/app/(dashboard)/layout.tsx`, `/Users/rich/Projects/Tethys/app/(dashboard)/dashboard/page.tsx`, and `/Users/rich/Projects/Tethys/app/(dashboard)/dashboard/billing/page.tsx`
+- [ ] T088 [US4] Gate Stripe webhook processing and switch to admin-managed billing mode when Stripe config is absent in `/Users/rich/Projects/Tethys/app/api/webhooks/stripe/route.ts` and `/Users/rich/Projects/Tethys/lib/billing/stripe-sync.ts`
+- [ ] T089 [US4] Add integration tests for manual pro expiry demotion and Stripe-disabled mode UI/API behavior in `/Users/rich/Projects/Tethys/tests/integration/admin.users-management.test.ts` and `/Users/rich/Projects/Tethys/tests/integration/billing.no-stripe-mode.test.ts`
 
 **Checkpoint**: Billing and admin operations production-ready.
 
@@ -168,5 +190,6 @@ description: "Task list for feature 001 implementation"
 3. US1, US2, and US2A are all P1 and can proceed once foundational tasks are complete.
 4. US2A depends on baseline auth/session state (US1) and processing pipeline (US2).
 5. US3 depends on baseline image flow from US2 and entitlement logic from foundation.
-6. US4 depends on billing primitives and can overlap late US3 work; admin user-management tasks (T073-T076, T080-T082) additionally depend on US1 role/auth foundations.
-7. Phase 7 runs after all required stories are complete.
+6. US5 depends on foundational auth + processing endpoints (US1/US2) and can run in parallel with late US3 work.
+7. US4 depends on billing primitives and can overlap late US3/US5 work; admin user-management tasks (T073-T076, T080-T089) additionally depend on US1 role/auth foundations.
+8. Phase 7 runs after all required stories are complete.

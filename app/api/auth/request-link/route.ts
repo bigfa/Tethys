@@ -6,6 +6,7 @@ import { sendMagicLinkEmail } from "@/lib/email/send-magic-link";
 import { getEnv } from "@/lib/env";
 import { errorResponse, jsonResponse } from "@/lib/http";
 import { logger } from "@/lib/observability/logger";
+import { enqueueMagicLinkEmailTask } from "@/lib/queues/enqueue-email";
 import { getClientIp } from "@/lib/network";
 import { consumeRateLimit } from "@/lib/security/rate-limit";
 import {
@@ -25,6 +26,24 @@ const GENERIC_MESSAGE =
 async function deliverMagicLink(email: string, token: string) {
   const env = getEnv();
   const verifyUrl = `${env.APP_BASE_URL}/verify?token=${token}`;
+  const queued = await enqueueMagicLinkEmailTask({
+    toEmail: email,
+    magicLink: verifyUrl,
+    expiryMinutes: env.MAGIC_LINK_EXPIRY_MINUTES
+  });
+
+  if (queued.enqueued) {
+    logger.info("magic_link_email_enqueued", {
+      email
+    });
+    return;
+  }
+
+  logger.warn("magic_link_email_queue_fallback_inline", {
+    email,
+    reason: queued.reason ?? "unknown"
+  });
+
   const delivery = await sendMagicLinkEmail({
     toEmail: email,
     magicLink: verifyUrl,
