@@ -10,8 +10,8 @@ import { fetchImageFileFromUrl } from "@/lib/input/url-ingest";
 import { processImage, validateInputImage } from "@/lib/images/process-image";
 import { logger } from "@/lib/observability/logger";
 import { enqueueImageProcessTask } from "@/lib/queues/enqueue-process";
-import { evaluateQuota } from "@/lib/quota/check-quota";
-import { consumeFreeUsage } from "@/lib/quota/free-daily-usage";
+import { evaluateQuota, getSoftQueueDelayMs } from "@/lib/quota/check-quota";
+import { consumeFreeUsage, FREE_DAILY_LIMIT } from "@/lib/quota/free-daily-usage";
 import { consumeRateLimit } from "@/lib/security/rate-limit";
 import { createHistoryItem, storeHistoryObjects } from "@/lib/storage/history-store";
 import { removeQueuedObject, storeQueuedInput } from "@/lib/storage/queued-job-artifacts";
@@ -150,7 +150,8 @@ export async function POST(request: Request) {
         userId: auth.user.id,
         inputKey,
         inputMime: image.type,
-        inputSizeBytes: image.size
+        inputSizeBytes: image.size,
+        softQueued: quota.softQueued
       });
 
       if (enqueue.enqueued) {
@@ -174,7 +175,20 @@ export async function POST(request: Request) {
   }
 
   if (quota.softQueued && !shouldEnqueue) {
-    logger.warn("job_soft_queued", { userId: auth.user.id, jobId: job.id });
+    const delayMs = getSoftQueueDelayMs({
+      softQueued: quota.softQueued,
+      used: quota.used
+    });
+
+    logger.warn("job_soft_queued_inline", {
+      userId: auth.user.id,
+      jobId: job.id,
+      delayMs
+    });
+
+    if (delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
   }
 
   await updateJob(job.id, {
@@ -212,7 +226,25 @@ export async function POST(request: Request) {
     completedAt: new Date().toISOString()
   });
 
-  const usageState = await consumeFreeUsage(auth.user.id);
+  const usageState = await consumeFreeUsage(
+    auth.user.id,
+    undefined,
+    entitlement.plan === "free"
+      ? {
+          maxAllowed: FREE_DAILY_LIMIT
+        }
+      : undefined
+  );
+
+  if (entitlement.plan === "free" && !usageState.incremented) {
+    await updateJob(job.id, {
+      status: "failed",
+      errorCode: "FREE_QUOTA_EXCEEDED",
+      completedAt: new Date().toISOString()
+    });
+
+    return errorResponse(402, "UPGRADE_REQUIRED", "Daily free quota exhausted.");
+  }
 
   if (entitlement.plan === "pro") {
     const originalBytes = new Uint8Array(await image.arrayBuffer());

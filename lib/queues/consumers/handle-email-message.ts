@@ -3,6 +3,13 @@ import { logger } from "@/lib/observability/logger";
 import type { MagicLinkEmailQueueMessage } from "@/lib/queues/messages";
 
 export async function handleMagicLinkEmailMessage(message: MagicLinkEmailQueueMessage): Promise<void> {
+  if (message.noop || !message.magicLink) {
+    logger.info("magic_link_email_noop", {
+      email: message.toEmail
+    });
+    return;
+  }
+
   const delivery = await sendMagicLinkEmail({
     toEmail: message.toEmail,
     magicLink: message.magicLink,

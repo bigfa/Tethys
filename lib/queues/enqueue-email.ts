@@ -19,6 +19,7 @@ export async function enqueueMagicLinkEmailTask(
     toEmail: input.toEmail,
     magicLink: input.magicLink,
     expiryMinutes: input.expiryMinutes,
+    noop: input.noop,
     requestedAt: new Date().toISOString()
   };
 

@@ -5,13 +5,13 @@ import { z } from "zod";
 import { createSessionToken, withSessionCookie } from "@/lib/auth/session";
 import { getEnv } from "@/lib/env";
 import { errorResponse, jsonResponse } from "@/lib/http";
+import { getClientIp } from "@/lib/network";
 import { logger } from "@/lib/observability/logger";
 import { consumeRateLimit } from "@/lib/security/rate-limit";
 import {
   consumeMagicLinkToken,
   consumeInvite,
   createUser,
-  getSubscription,
   getUserByEmail
 } from "@/lib/store/store";
 
@@ -20,7 +20,7 @@ const requestSchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
+  const ip = getClientIp(request);
   const rateLimit = consumeRateLimit({
     key: `auth:verify-link:${ip}`,
     max: 20,
@@ -63,15 +63,11 @@ export async function POST(request: Request) {
     user = await createUser(tokenData.email, "user");
   }
 
-  const subscription = await getSubscription(user.id);
-  const plan = user.role === "admin" || subscription.plan === "pro" ? "pro" : "free";
-
   const sessionToken = await createSessionToken(
     {
       userId: user.id,
       email: user.email,
-      role: user.role,
-      plan
+      role: user.role
     },
     getEnv().AUTH_TOKEN_SECRET
   );
@@ -81,7 +77,7 @@ export async function POST(request: Request) {
   const response = jsonResponse({
     userId: user.id,
     email: user.email,
-    plan
+    role: user.role
   });
 
   return withSessionCookie(response, sessionToken);

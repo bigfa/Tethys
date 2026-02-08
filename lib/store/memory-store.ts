@@ -24,6 +24,15 @@ type HistoryListResult = {
   nextCursor: string | null;
 };
 
+type MemoryBillingEvent = {
+  provider: "stripe";
+  providerEventId: string;
+  eventType: string;
+  processedAt: string;
+  status: "received" | "processed" | "failed";
+  errorMessage: string | null;
+};
+
 type MemoryStore = {
   usersById: Map<string, UserRecord>;
   userIdByEmail: Map<string, string>;
@@ -34,6 +43,7 @@ type MemoryStore = {
   jobs: Map<string, AssetJobRecord>;
   history: Map<string, AssetHistoryRecord>;
   accountDeletionRequests: Map<string, AccountDeletionRequestRecord>;
+  billingEventsByProviderEventId: Map<string, MemoryBillingEvent>;
 };
 
 declare global {
@@ -67,7 +77,8 @@ function getStore(): MemoryStore {
       dailyUsage: new Map<string, DailyUsageRecord>(),
       jobs: new Map<string, AssetJobRecord>(),
       history: new Map<string, AssetHistoryRecord>(),
-      accountDeletionRequests: new Map<string, AccountDeletionRequestRecord>()
+      accountDeletionRequests: new Map<string, AccountDeletionRequestRecord>(),
+      billingEventsByProviderEventId: new Map<string, MemoryBillingEvent>()
     };
   }
 
@@ -84,7 +95,8 @@ export function resetMemoryStoreForTests() {
     dailyUsage: new Map<string, DailyUsageRecord>(),
     jobs: new Map<string, AssetJobRecord>(),
     history: new Map<string, AssetHistoryRecord>(),
-    accountDeletionRequests: new Map<string, AccountDeletionRequestRecord>()
+    accountDeletionRequests: new Map<string, AccountDeletionRequestRecord>(),
+    billingEventsByProviderEventId: new Map<string, MemoryBillingEvent>()
   };
 }
 
@@ -101,6 +113,7 @@ export function createUser(email: string, role: Role = "user"): UserRecord {
     id: crypto.randomUUID(),
     email: normalized,
     role,
+    accountStatus: "active",
     createdAt: timestamp,
     updatedAt: timestamp,
     deactivatedAt: null
@@ -168,7 +181,7 @@ export function setUserStatus(userId: string, status: AccountStatus): UserRecord
   const now = nowIso();
   const updated: UserRecord = {
     ...user,
-    deactivatedAt: status === "suspended" ? now : null,
+    accountStatus: status,
     updatedAt: now
   };
   store.usersById.set(user.id, updated);
@@ -192,10 +205,10 @@ export function listUsersForAdmin(input: ListUsersForAdminInput): {
       if (input.role && user.role !== input.role) {
         return false;
       }
-      if (input.status === "active" && user.deactivatedAt) {
+      if (input.status === "active" && user.accountStatus !== "active") {
         return false;
       }
-      if (input.status === "suspended" && !user.deactivatedAt) {
+      if (input.status === "suspended" && user.accountStatus !== "suspended") {
         return false;
       }
 
@@ -222,7 +235,7 @@ export function listUsersForAdmin(input: ListUsersForAdminInput): {
         id: user.id,
         email: user.email,
         role: user.role,
-        accountStatus: user.deactivatedAt ? "suspended" : "active",
+        accountStatus: user.accountStatus,
         plan: user.role === "admin" ? "pro" : subscription.plan,
         subscriptionStatus: subscription.status,
         subscriptionProvider: subscription.provider,
@@ -508,16 +521,35 @@ export function getDailyUsage(userId: string, usageDate: string): DailyUsageReco
 }
 
 export function incrementDailyUsage(userId: string, usageDate: string): DailyUsageRecord {
+  return incrementDailyUsageWithCap(userId, usageDate).usage;
+}
+
+export function incrementDailyUsageWithCap(
+  userId: string,
+  usageDate: string,
+  maxCount?: number
+): { usage: DailyUsageRecord; incremented: boolean } {
   const store = getStore();
   const key = usageKey(userId, usageDate);
   const usage = getDailyUsage(userId, usageDate);
+
+  if (typeof maxCount === "number" && usage.successfulCount >= maxCount) {
+    return {
+      usage,
+      incremented: false
+    };
+  }
+
   const next = {
     ...usage,
     successfulCount: usage.successfulCount + 1,
     updatedAt: nowIso()
   };
   store.dailyUsage.set(key, next);
-  return next;
+  return {
+    usage: next,
+    incremented: true
+  };
 }
 
 export function createJob(input: {
@@ -626,6 +658,46 @@ export function softDeleteHistoryItem(userId: string, itemId: string): boolean {
   return true;
 }
 
+export function recordBillingEventIfFirst(input: {
+  provider: "stripe";
+  providerEventId: string;
+  eventType: string;
+}): boolean {
+  const store = getStore();
+  if (store.billingEventsByProviderEventId.has(input.providerEventId)) {
+    return false;
+  }
+
+  store.billingEventsByProviderEventId.set(input.providerEventId, {
+    provider: input.provider,
+    providerEventId: input.providerEventId,
+    eventType: input.eventType,
+    processedAt: nowIso(),
+    status: "received",
+    errorMessage: null
+  });
+
+  return true;
+}
+
+export function markBillingEventStatus(
+  providerEventId: string,
+  status: "processed" | "failed",
+  errorMessage: string | null
+): void {
+  const store = getStore();
+  const current = store.billingEventsByProviderEventId.get(providerEventId);
+  if (!current) {
+    return;
+  }
+
+  store.billingEventsByProviderEventId.set(providerEventId, {
+    ...current,
+    status,
+    errorMessage
+  });
+}
+
 export function requestAccountDeletion(userId: string): AccountDeletionRequestRecord {
   const store = getStore();
   const now = Date.now();
@@ -651,6 +723,7 @@ export function requestAccountDeletion(userId: string): AccountDeletionRequestRe
   if (user) {
     store.usersById.set(userId, {
       ...user,
+      accountStatus: "suspended",
       deactivatedAt: new Date(now).toISOString(),
       updatedAt: new Date(now).toISOString()
     });

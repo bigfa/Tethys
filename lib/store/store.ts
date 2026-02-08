@@ -68,6 +68,7 @@ type UserRow = {
   id: string;
   email: string;
   role: Role;
+  account_status: AccountStatus;
   created_at: string;
   updated_at: string;
   deactivated_at: string | null;
@@ -78,6 +79,7 @@ function mapUserRow(row: UserRow): UserRecord {
     id: row.id,
     email: row.email,
     role: row.role,
+    accountStatus: row.account_status,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     deactivatedAt: row.deactivated_at
@@ -230,6 +232,7 @@ type AdminUserListRow = {
   id: string;
   email: string;
   role: Role;
+  account_status: AccountStatus;
   created_at: string;
   updated_at: string;
   deactivated_at: string | null;
@@ -245,7 +248,7 @@ function mapAdminUserListRow(row: AdminUserListRow): AdminUserListItem {
     id: row.id,
     email: row.email,
     role: row.role,
-    accountStatus: row.deactivated_at ? "suspended" : "active",
+    accountStatus: row.account_status,
     plan: row.plan,
     subscriptionStatus: row.subscription_status ?? "active",
     subscriptionProvider: row.subscription_provider ?? "stripe",
@@ -278,7 +281,7 @@ export async function getUserByEmail(email: string): Promise<UserRecord | null> 
   }
 
   const row = await first<UserRow>(
-    `SELECT id, email, role, created_at, updated_at, deactivated_at
+    `SELECT id, email, role, account_status, created_at, updated_at, deactivated_at
      FROM users
      WHERE email = ?
      LIMIT 1`,
@@ -299,7 +302,7 @@ export async function getUserById(userId: string): Promise<UserRecord | null> {
   }
 
   const row = await first<UserRow>(
-    `SELECT id, email, role, created_at, updated_at, deactivated_at
+    `SELECT id, email, role, account_status, created_at, updated_at, deactivated_at
      FROM users
      WHERE id = ?
      LIMIT 1`,
@@ -329,8 +332,10 @@ export async function createUser(email: string, role: Role = "user"): Promise<Us
   const id = crypto.randomUUID();
 
   await run(
-    `INSERT INTO users (id, email, role, email_verified_at, deactivated_at, created_at, updated_at)
-     VALUES (?, ?, ?, NULL, NULL, ?, ?)`,
+    `INSERT INTO users (
+      id, email, role, account_status, email_verified_at, deactivated_at, created_at, updated_at
+    )
+     VALUES (?, ?, ?, 'active', NULL, NULL, ?, ?)`,
     [id, normalized, role, now, now]
   );
 
@@ -348,6 +353,7 @@ export async function createUser(email: string, role: Role = "user"): Promise<Us
     id,
     email: normalized,
     role,
+    accountStatus: "active",
     createdAt: now,
     updatedAt: now,
     deactivatedAt: null
@@ -376,12 +382,11 @@ export async function setUserStatus(userId: string, status: AccountStatus): Prom
   }
 
   const now = nowIso();
-  const deactivatedAt = status === "suspended" ? now : null;
   const changed = await run(
     `UPDATE users
-     SET deactivated_at = ?, updated_at = ?
+     SET account_status = ?, updated_at = ?
      WHERE id = ?`,
-    [deactivatedAt, now, userId]
+    [status, now, userId]
   );
   if (!changed) {
     return null;
@@ -421,9 +426,9 @@ export async function listUsersForAdmin(
   }
 
   if (input.status === "active") {
-    filters.push("u.deactivated_at IS NULL");
+    filters.push("u.account_status = 'active'");
   } else if (input.status === "suspended") {
-    filters.push("u.deactivated_at IS NOT NULL");
+    filters.push("u.account_status = 'suspended'");
   }
 
   if (cursor) {
@@ -439,6 +444,7 @@ export async function listUsersForAdmin(
         u.id,
         u.email,
         u.role,
+        u.account_status,
         u.created_at,
         u.updated_at,
         u.deactivated_at,
@@ -787,6 +793,52 @@ export async function upsertSubscription(
   return next;
 }
 
+export async function recordBillingEventIfFirst(input: {
+  provider: "stripe";
+  providerEventId: string;
+  eventType: string;
+}): Promise<boolean> {
+  const db = getDb();
+  if (!db) {
+    return memory.recordBillingEventIfFirst(input);
+  }
+
+  const changed = await run(
+    `INSERT INTO billing_event_log (
+      id, provider, provider_event_id, event_type, processed_at, status, error_message
+    ) VALUES (?, ?, ?, ?, ?, 'received', NULL)
+    ON CONFLICT(provider_event_id) DO NOTHING`,
+    [
+      crypto.randomUUID(),
+      input.provider,
+      input.providerEventId,
+      input.eventType,
+      nowIso()
+    ]
+  );
+
+  return changed > 0;
+}
+
+export async function markBillingEventStatus(
+  providerEventId: string,
+  status: "processed" | "failed",
+  errorMessage: string | null
+): Promise<void> {
+  const db = getDb();
+  if (!db) {
+    memory.markBillingEventStatus(providerEventId, status, errorMessage);
+    return;
+  }
+
+  await run(
+    `UPDATE billing_event_log
+     SET status = ?, error_message = ?, processed_at = ?
+     WHERE provider_event_id = ?`,
+    [status, errorMessage, nowIso(), providerEventId]
+  );
+}
+
 export async function getDailyUsage(userId: string, usageDate: string): Promise<DailyUsageRecord> {
   const db = getDb();
   if (!db) {
@@ -824,21 +876,42 @@ export async function getDailyUsage(userId: string, usageDate: string): Promise<
 }
 
 export async function incrementDailyUsage(userId: string, usageDate: string): Promise<DailyUsageRecord> {
+  const result = await incrementDailyUsageWithCap(userId, usageDate);
+  return result.usage;
+}
+
+export async function incrementDailyUsageWithCap(
+  userId: string,
+  usageDate: string,
+  maxCount?: number
+): Promise<{ usage: DailyUsageRecord; incremented: boolean }> {
   const db = getDb();
   if (!db) {
-    return memory.incrementDailyUsage(userId, usageDate);
+    return memory.incrementDailyUsageWithCap(userId, usageDate, maxCount);
   }
 
   const now = nowIso();
-  await run(
-    `INSERT INTO daily_usage (id, user_id, usage_date, successful_count, updated_at)
-     VALUES (?, ?, ?, 1, ?)
-     ON CONFLICT(user_id, usage_date)
-     DO UPDATE SET successful_count = successful_count + 1, updated_at = excluded.updated_at`,
-    [crypto.randomUUID(), userId, usageDate, now]
+  const changed = await run(
+    maxCount === undefined
+      ? `INSERT INTO daily_usage (id, user_id, usage_date, successful_count, updated_at)
+         VALUES (?, ?, ?, 1, ?)
+         ON CONFLICT(user_id, usage_date)
+         DO UPDATE SET successful_count = successful_count + 1, updated_at = excluded.updated_at`
+      : `INSERT INTO daily_usage (id, user_id, usage_date, successful_count, updated_at)
+         VALUES (?, ?, ?, 1, ?)
+         ON CONFLICT(user_id, usage_date)
+         DO UPDATE SET successful_count = successful_count + 1, updated_at = excluded.updated_at
+         WHERE daily_usage.successful_count < ?`,
+    maxCount === undefined
+      ? [crypto.randomUUID(), userId, usageDate, now]
+      : [crypto.randomUUID(), userId, usageDate, now, maxCount]
   );
 
-  return getDailyUsage(userId, usageDate);
+  const usage = await getDailyUsage(userId, usageDate);
+  return {
+    usage,
+    incremented: changed > 0
+  };
 }
 
 export async function createJob(input: {
@@ -1102,7 +1175,11 @@ export async function requestAccountDeletion(userId: string): Promise<AccountDel
     [record.id, record.userId, record.requestedAt, record.deadlineAt]
   );
 
-  await run(`UPDATE users SET deactivated_at = ?, updated_at = ? WHERE id = ?`, [requestedAt, requestedAt, userId]);
+  await run(`UPDATE users SET account_status = 'suspended', deactivated_at = ?, updated_at = ? WHERE id = ?`, [
+    requestedAt,
+    requestedAt,
+    userId
+  ]);
 
   logger.info("account_deletion_requested", { userId, deadline: deadlineAt });
 

@@ -14,7 +14,7 @@ export async function getCurrentSessionUser(request: Request) {
   }
 
   const user = await getUserById(session.userId);
-  if (!user || user.deactivatedAt) {
+  if (!user || user.deactivatedAt || user.accountStatus !== "active") {
     return null;
   }
 

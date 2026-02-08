@@ -16,7 +16,6 @@ async function buildSessionCookie(input: {
   userId: string;
   email: string;
   role: "user" | "admin";
-  plan: "free" | "pro";
 }) {
   const token = await createSessionToken(input, getEnv().AUTH_TOKEN_SECRET);
   return `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`;
@@ -32,8 +31,7 @@ describe("admin users management API", () => {
     const cookie = await buildSessionCookie({
       userId: user.id,
       email: user.email,
-      role: "user",
-      plan: "free"
+      role: "user"
     });
 
     const response = await listAdminUsers(
@@ -55,8 +53,7 @@ describe("admin users management API", () => {
     const cookie = await buildSessionCookie({
       userId: admin.id,
       email: admin.email,
-      role: "admin",
-      plan: "free"
+      role: "admin"
     });
 
     const listResponse = await listAdminUsers(
@@ -114,7 +111,7 @@ describe("admin users management API", () => {
 
     const refreshedTarget = await getUserById(target.id);
     expect(refreshedTarget?.role).toBe("admin");
-    expect(Boolean(refreshedTarget?.deactivatedAt)).toBe(true);
+    expect(refreshedTarget?.accountStatus).toBe("suspended");
 
     const invalidAdminFreePlan = await patchAdminUser(
       new Request(`http://localhost:3000/api/admin/users/${target.id}`, {

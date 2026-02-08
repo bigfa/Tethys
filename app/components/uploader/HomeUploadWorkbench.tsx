@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 
 import { CompareReveal } from "@/app/components/preview/CompareReveal";
+import { StageToolbar } from "@/app/components/uploader/StageToolbar";
 import {
   LOCAL_HISTORY_MAX_ITEMS,
   appendLocalHistory,
@@ -65,16 +66,30 @@ function formatDate(value: string): string {
   return new Date(value).toLocaleString();
 }
 
+function extensionFromMime(mime: string): string {
+  if (mime === "image/png") {
+    return "png";
+  }
+  if (mime === "image/webp") {
+    return "webp";
+  }
+  return "jpg";
+}
+
 export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const previewObjectUrlRef = useRef<string | null>(null);
   const requestEpochRef = useRef(0);
+  const urlRequestEpochRef = useRef(0);
+  const lastLoadedUrlRef = useRef<string | null>(null);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedSource, setSelectedSource] = useState<UploadInputSource | null>(null);
   const [selectedPreviewSrc, setSelectedPreviewSrc] = useState<string | null>(null);
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
   const [urlInput, setUrlInput] = useState("");
+  const [urlInputOpen, setUrlInputOpen] = useState(false);
+  const [urlLoading, setUrlLoading] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [result, setResult] = useState<ProcessResult | null>(null);
   const [compareOriginalSrc, setCompareOriginalSrc] = useState<string | null>(null);
@@ -84,8 +99,14 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
   const [processing, setProcessing] = useState(false);
 
   const normalizedUrl = useMemo(() => normalizeImageUrlInput(urlInput), [urlInput]);
-  const stageOriginalSrc = compareOriginalSrc ?? selectedPreviewSrc ?? normalizedUrl ?? null;
-  const stageInputHint = "Click stage to upload, or drag/drop, paste image, and paste URL.";
+  const stageOriginalSrc = compareOriginalSrc ?? selectedPreviewSrc ?? null;
+  const stageState: "empty" | "preview" | "processing" | "result" = processing || urlLoading
+    ? "processing"
+    : compareOutputSrc
+      ? "result"
+      : stageOriginalSrc
+        ? "preview"
+        : "empty";
 
   const clearObjectPreview = useCallback(() => {
     if (previewObjectUrlRef.current) {
@@ -124,33 +145,84 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
     [cancelInFlight, clearObjectPreview]
   );
 
-  const setSelectionFromUrl = useCallback(
-    (rawValue: string, source: UploadInputSource) => {
-      cancelInFlight();
-      clearObjectPreview();
-
-      const normalized = normalizeImageUrlInput(rawValue);
-      setUrlInput(rawValue);
-      setSelectedSource(source);
-      setSelectedFile(null);
-
-      if (!normalized) {
-        setSelectedPreviewSrc(null);
-        setSelectedFileName(rawValue || null);
-        setCompareOriginalSrc(null);
-        setCompareOutputSrc(null);
-        setResult(null);
+  const setSelectionFromBlob = useCallback(
+    (blob: Blob, sourceUrl: string) => {
+      const mime = blob.type || "image/jpeg";
+      const file = new File([blob], `remote-image.${extensionFromMime(mime)}`, { type: mime });
+      const ok = setSelectionFromFile(file, "url");
+      if (!ok) {
+        setMessage("URL must point to a JPEG, PNG, or WebP image.");
         return;
       }
 
-      setSelectedPreviewSrc(normalized);
-      setSelectedFileName(normalized);
-      setCompareOriginalSrc(normalized);
+      setSelectedFileName(sourceUrl);
+      setMessage("Image URL downloaded and ready.");
+    },
+    [setSelectionFromFile]
+  );
+
+  const loadUrlPreview = useCallback(
+    async (rawValue: string) => {
+      const normalized = normalizeImageUrlInput(rawValue);
+      if (!normalized) {
+        setMessage("Paste a valid HTTP/HTTPS image URL.");
+        return;
+      }
+
+      if (lastLoadedUrlRef.current === normalized && selectedSource === "url" && selectedFile) {
+        return;
+      }
+
+      const requestEpoch = urlRequestEpochRef.current + 1;
+      urlRequestEpochRef.current = requestEpoch;
+
+      cancelInFlight();
+      setUrlLoading(true);
+      setMessage("Downloading image from URL...");
       setCompareOutputSrc(null);
       setResult(null);
-      setMessage("Image URL ready to process.");
+
+      try {
+        const response = await fetch(`/api/images/proxy?url=${encodeURIComponent(normalized)}`);
+        if (!response.ok) {
+          let failureMessage = "Could not download image from URL.";
+          try {
+            const data = (await response.json()) as {
+              error?: {
+                message?: string;
+              };
+            };
+            failureMessage = data.error?.message ?? failureMessage;
+          } catch {
+            // Ignore JSON parse errors and keep generic message.
+          }
+
+          if (requestEpoch === urlRequestEpochRef.current) {
+            setMessage(failureMessage);
+          }
+          return;
+        }
+
+        const blob = await response.blob();
+        if (requestEpoch !== urlRequestEpochRef.current) {
+          return;
+        }
+
+        setSelectionFromBlob(blob, normalized);
+        setSelectedSource("url");
+        setUrlInput(normalized);
+        lastLoadedUrlRef.current = normalized;
+      } catch {
+        if (requestEpoch === urlRequestEpochRef.current) {
+          setMessage("Could not download image from URL.");
+        }
+      } finally {
+        if (requestEpoch === urlRequestEpochRef.current) {
+          setUrlLoading(false);
+        }
+      }
     },
-    [cancelInFlight, clearObjectPreview]
+    [cancelInFlight, selectedFile, selectedSource, setSelectionFromBlob]
   );
 
   useEffect(() => {
@@ -171,16 +243,68 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
         return;
       }
 
-      const maybeUrl = normalizeImageUrlInput(event.clipboardData?.getData("text/plain") ?? "");
+      const pastedText = event.clipboardData?.getData("text/plain") ?? "";
+      const maybeUrl = normalizeImageUrlInput(pastedText);
       if (maybeUrl) {
         event.preventDefault();
-        setSelectionFromUrl(maybeUrl, "url");
+        setUrlInputOpen(true);
+        setUrlInput(maybeUrl);
       }
     };
 
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [setSelectionFromFile, setSelectionFromUrl]);
+  }, [setSelectionFromFile]);
+
+  useEffect(() => {
+    if (!normalizedUrl) {
+      if (urlInput.trim().length > 0 && selectedSource === "url" && !urlLoading) {
+        setMessage("Paste a valid HTTP/HTTPS image URL.");
+      }
+      return;
+    }
+
+    if (normalizedUrl === lastLoadedUrlRef.current) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      loadUrlPreview(normalizedUrl).catch(() => {
+        setMessage("Could not download image from URL.");
+      });
+    }, 300);
+
+    return () => window.clearTimeout(timer);
+  }, [loadUrlPreview, normalizedUrl, selectedSource, urlInput, urlLoading]);
+
+  async function resolveProcessingInput(): Promise<{ file: File; source: UploadInputSource } | null> {
+    if (selectedFile) {
+      return {
+        file: selectedFile,
+        source: selectedSource ?? "file"
+      };
+    }
+
+    if (!stageOriginalSrc) {
+      return null;
+    }
+
+    try {
+      const response = await fetch(stageOriginalSrc);
+      const blob = await response.blob();
+      const mime = blob.type || "image/png";
+      const fallbackFile = new File([blob], `stage-input.${extensionFromMime(mime)}`, {
+        type: mime
+      });
+
+      return {
+        file: fallbackFile,
+        source: selectedSource ?? "file"
+      };
+    } catch {
+      return null;
+    }
+  }
 
   async function sendProcessRequest(compareOriginalPreview: string): Promise<ProcessPayload | null> {
     async function pollQueuedJob(jobId: string): Promise<ProcessResult | null> {
@@ -212,49 +336,20 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
       return null;
     }
 
-    if (selectedFile) {
-      const formData = new FormData();
-      formData.set("image", selectedFile);
-
-      const response = await fetch("/api/images/process", {
-        method: "POST",
-        body: formData
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        setMessage(data.error?.message ?? "Processing failed.");
-        return null;
-      }
-
-      const initial = data as ProcessResult;
-      const finalResult =
-        initial.status === "succeeded" ? initial : await pollQueuedJob(initial.jobId);
-      if (!finalResult) {
-        return null;
-      }
-
-      return {
-        processed: finalResult,
-        source: selectedSource ?? "file",
-        compareOriginalSrc: compareOriginalPreview,
-        historyPreviewSrc: await toDataUrl(selectedFile)
-      };
-    }
-
-    if (!normalizedUrl) {
-      setMessage("Provide an image file, paste from clipboard, or paste a valid image URL.");
+    const payload = await resolveProcessingInput();
+    if (!payload) {
+      setMessage("Provide an image file, paste from clipboard, drag-drop, or paste a valid image URL.");
       return null;
     }
 
+    const formData = new FormData();
+    formData.set("image", payload.file);
+
     const response = await fetch("/api/images/process", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        imageUrl: normalizedUrl
-      })
+      body: formData
     });
+
     const data = await response.json();
     if (!response.ok) {
       setMessage(data.error?.message ?? "Processing failed.");
@@ -269,15 +364,15 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
 
     return {
       processed: finalResult,
-      source: "url",
-      compareOriginalSrc: normalizedUrl,
-      historyPreviewSrc: normalizedUrl
+      source: payload.source,
+      compareOriginalSrc: compareOriginalPreview,
+      historyPreviewSrc: await toDataUrl(payload.file)
     };
   }
 
   async function onProcess() {
     if (!stageOriginalSrc) {
-      setMessage("Provide an image file, paste from clipboard, or paste a valid image URL.");
+      setMessage("Provide an image file, paste from clipboard, drag-drop, or paste a valid image URL.");
       return;
     }
 
@@ -320,14 +415,6 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
       setCompareOriginalSrc(resolvedOriginal);
       setCompareOutputSrc(processed.downloadUrl ?? null);
 
-      if (source === "url") {
-        setSelectedSource("url");
-        setSelectedPreviewSrc(resolvedOriginal);
-        setSelectedFile(null);
-        setSelectedFileName(resolvedOriginal);
-        clearObjectPreview();
-      }
-
       if (
         processed.downloadUrl &&
         processed.quota &&
@@ -366,7 +453,11 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
 
     if (!setSelectionFromFile(candidate, "file")) {
       setMessage("Only JPEG, PNG, and WebP are supported.");
+      return;
     }
+
+    setUrlInput("");
+    lastLoadedUrlRef.current = null;
   }
 
   function onDrop(event: React.DragEvent<HTMLDivElement>) {
@@ -379,10 +470,26 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
     }
 
     setSelectionFromFile(candidate, "drop");
+    setUrlInput("");
+    lastLoadedUrlRef.current = null;
   }
 
   function onStageActivate() {
     fileInputRef.current?.click();
+  }
+
+  function onDownloadResult() {
+    if (!compareOutputSrc) {
+      return;
+    }
+
+    const link = document.createElement("a");
+    link.href = compareOutputSrc;
+    link.download = "processed-image.png";
+    link.rel = "noopener";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   }
 
   function openLocalHistory(item: LocalHistoryItem) {
@@ -401,6 +508,7 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
     setSelectedSource(item.source);
     setSelectedPreviewSrc(item.previewDataUrl);
     setSelectedFileName(item.jobId);
+    setSelectedFile(null);
   }
 
   function onClearLocalHistory() {
@@ -419,15 +527,17 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
     setCompareOriginalSrc(null);
     setCompareOutputSrc(null);
     setResult(null);
+    lastLoadedUrlRef.current = null;
     setMessage("Selection cleared.");
   }
 
   return (
     <div className="stack" style={{ gap: "1rem" }}>
       <div className="card stack">
-        <h2 style={{ margin: 0 }}>Preview & Result</h2>
+        <h2 style={{ margin: 0 }}>Upload an image to remove the background</h2>
         <p className="muted" style={{ margin: 0 }}>
-          One display stage for preview, processing animation, and final compare.
+          One stage for preview, processing animation, and final compare. Click stage, drag-drop, paste
+          image, or paste URL.
         </p>
 
         <input
@@ -447,35 +557,113 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
           onDragLeave={() => setIsDragOver(false)}
           onDrop={onDrop}
         >
-          {stageOriginalSrc ? (
-            <CompareReveal
-              originalSrc={stageOriginalSrc}
-              outputSrc={compareOutputSrc}
-              isProcessing={processing}
-              onStageActivate={onStageActivate}
-              stageAriaLabel="Click to choose another image"
-            />
-          ) : (
-            <button
-              className="workbench-stage__placeholder"
-              type="button"
-              onClick={onStageActivate}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  onStageActivate();
-                }
+          <div className="workbench-stage__surface">
+            {stageOriginalSrc ? (
+              <CompareReveal
+                originalSrc={stageOriginalSrc}
+                outputSrc={compareOutputSrc}
+                isProcessing={processing}
+                onStageActivate={onStageActivate}
+                stageAriaLabel="Click to choose another image"
+              />
+            ) : (
+              <button
+                className="workbench-stage__placeholder"
+                type="button"
+                onClick={onStageActivate}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    onStageActivate();
+                  }
+                }}
+                aria-label="Choose image file"
+              >
+                Select an image to preview here.
+              </button>
+            )}
+
+            {urlLoading ? (
+              <div className="workbench-stage__loading" aria-live="polite" aria-busy="true">
+                <span className="workbench-stage__spinner" aria-hidden="true" />
+                <span>Fetching image from URL...</span>
+              </div>
+            ) : null}
+
+            <StageToolbar
+              state={stageState}
+              canProcess={canProcess}
+              isBusy={processing || urlLoading}
+              hasUrlInputOpen={urlInputOpen}
+              onSelectImage={onStageActivate}
+              onProcess={() => {
+                onProcess().catch(() => setMessage("Request failed."));
               }}
-              aria-label="Choose image file"
-            >
-              Select an image to preview here.
-            </button>
-          )}
+              onDownload={onDownloadResult}
+              onToggleUrlInput={() => setUrlInputOpen((current) => !current)}
+              authPrompt={
+                <>
+                  Preview is open to everyone. <Link href="/login">Log in</Link> or{" "}
+                  <Link href="/register">join with invite</Link> to run background removal.
+                </>
+              }
+            />
+          </div>
         </div>
 
-        <p className="muted" style={{ margin: 0 }}>
-          {stageInputHint}
-        </p>
+        {urlInputOpen ? (
+          <div className="stack" style={{ gap: "0.35rem" }}>
+            <label htmlFor="image-url">Paste Image URL</label>
+            <input
+              id="image-url"
+              type="url"
+              placeholder="https://example.com/image.jpg"
+              value={urlInput}
+              onChange={(event) => {
+                const nextValue = event.target.value;
+                setUrlInput(nextValue);
+                setSelectedSource("url");
+                setSelectedFileName(nextValue || null);
+              }}
+              onPaste={(event) => {
+                const text = event.clipboardData.getData("text/plain");
+                if (!text) {
+                  return;
+                }
+
+                const maybeUrl = normalizeImageUrlInput(text);
+                if (maybeUrl) {
+                  event.preventDefault();
+                  setUrlInput(maybeUrl);
+                }
+              }}
+            />
+            <p className="muted" style={{ margin: 0 }}>
+              URL is downloaded through server proxy with SSRF checks and size/type validation.
+            </p>
+          </div>
+        ) : null}
+
+        <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+          <div className="stack" style={{ gap: "0.2rem" }}>
+            <p className="muted" style={{ margin: 0 }}>
+              Selected source: <strong>{sourceLabel(selectedSource)}</strong>
+            </p>
+            <p className="muted" style={{ margin: 0, maxWidth: "36rem", wordBreak: "break-all" }}>
+              {selectedFileName ?? "No image selected yet."}
+            </p>
+          </div>
+          <div className="row">
+            <button
+              className="secondary"
+              type="button"
+              onClick={resetSelection}
+              disabled={!stageOriginalSrc && !urlInput}
+            >
+              Clear
+            </button>
+          </div>
+        </div>
 
         {result ? (
           <p className="muted" style={{ margin: 0 }}>
@@ -488,82 +676,7 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
           </p>
         ) : null}
 
-        {result?.downloadUrl ? (
-          <a href={result.downloadUrl} download="processed-image.png">
-            <button className="secondary">Download</button>
-          </a>
-        ) : null}
-      </div>
-
-      <div className="card stack">
-        <h2 style={{ margin: 0 }}>Upload an image to remove the background</h2>
-        <p className="muted" style={{ margin: 0 }}>
-          Upload file, drag-drop, paste image, or paste URL.
-        </p>
-
-        <div
-          className={`upload-dropzone ${isDragOver ? "is-dragover" : ""}`}
-          onDragOver={(event) => {
-            event.preventDefault();
-            setIsDragOver(true);
-          }}
-          onDragLeave={() => setIsDragOver(false)}
-          onDrop={onDrop}
-        >
-          <p style={{ margin: 0, fontWeight: 600 }}>Drop image here</p>
-          <p className="muted" style={{ margin: 0 }}>
-            Click the preview stage to pick file, or press Cmd+V (Ctrl+V) to paste from clipboard
-          </p>
-        </div>
-
-        <div className="stack" style={{ gap: "0.35rem" }}>
-          <label htmlFor="image-url">Paste Image URL</label>
-          <div className="row">
-            <input
-              id="image-url"
-              type="url"
-              placeholder="https://example.com/image.jpg"
-              value={urlInput}
-              onChange={(event) => setSelectionFromUrl(event.target.value, "url")}
-            />
-          </div>
-          <p className="muted" style={{ margin: 0 }}>
-            URL mode uses server-side fetch and validation (JPEG/PNG/WebP, max 10 MB).
-          </p>
-        </div>
-
-        <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
-          <div className="stack" style={{ gap: "0.2rem" }}>
-            <p className="muted" style={{ margin: 0 }}>
-              Selected source: <strong>{sourceLabel(selectedSource)}</strong>
-            </p>
-            <p className="muted" style={{ margin: 0, maxWidth: "36rem", wordBreak: "break-all" }}>
-              {selectedFileName ?? normalizedUrl ?? "No image selected yet."}
-            </p>
-          </div>
-          <div className="row">
-            <button
-              className="secondary"
-              type="button"
-              onClick={resetSelection}
-              disabled={!selectedFile && !urlInput}
-            >
-              Clear
-            </button>
-            <button className="primary" onClick={onProcess} disabled={processing || !stageOriginalSrc}>
-              {processing ? "Processing..." : "Remove Background"}
-            </button>
-          </div>
-        </div>
-
-        {!canProcess ? (
-          <p className="muted" style={{ margin: 0 }}>
-            Preview is open to everyone. <Link href="/login">Log in</Link> or{" "}
-            <Link href="/register">join with invite</Link> to run background removal.
-          </p>
-        ) : null}
-
-        {message ? <p className="muted">{message}</p> : null}
+        {message ? <p className="muted" style={{ margin: 0 }}>{message}</p> : null}
       </div>
 
       <div className="card stack">
@@ -574,8 +687,7 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
           </button>
         </div>
         <p className="muted" style={{ margin: 0 }}>
-          Free-tier records are stored only in your browser and capped to the latest{" "}
-          {LOCAL_HISTORY_MAX_ITEMS} items.
+          Free-tier records are stored only in your browser and capped to the latest {LOCAL_HISTORY_MAX_ITEMS} items.
         </p>
 
         <div className="history-strip">

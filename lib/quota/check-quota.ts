@@ -43,3 +43,14 @@ export async function evaluateQuota(userId: string): Promise<QuotaDecision> {
     softQueued: false
   };
 }
+
+export function getSoftQueueDelayMs(input: { softQueued: boolean; used: number }): number {
+  if (!input.softQueued) {
+    return 0;
+  }
+
+  const env = getEnv();
+  const over = Math.max(input.used - env.PAID_DAILY_SOFT_THRESHOLD, 0);
+  const step = Math.floor(over / 50);
+  return Math.min(2_000 + step * 500, 10_000);
+}

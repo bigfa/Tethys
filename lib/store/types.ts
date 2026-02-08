@@ -8,6 +8,7 @@ export type UserRecord = {
   id: string;
   email: string;
   role: Role;
+  accountStatus: AccountStatus;
   createdAt: string;
   updatedAt: string;
   deactivatedAt: string | null;

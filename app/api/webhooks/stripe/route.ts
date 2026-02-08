@@ -38,11 +38,22 @@ export async function POST(request: Request) {
     return errorResponse(400, "INVALID_SIGNATURE", "Invalid Stripe signature.");
   }
 
-  const result = await syncStripeEvent(event as never);
+  let result: Awaited<ReturnType<typeof syncStripeEvent>>;
+  try {
+    result = await syncStripeEvent(event as never);
+  } catch (error) {
+    logger.error("stripe_webhook_processing_failed", {
+      eventId: event.id,
+      type: event.type,
+      message: error instanceof Error ? error.message : "unknown_error"
+    });
+    return errorResponse(500, "WEBHOOK_PROCESSING_FAILED", "Webhook processing failed.");
+  }
 
   return jsonResponse({
     received: true,
     handled: result.handled,
+    duplicate: result.duplicate ?? false,
     userId: result.userId ?? null
   });
 }

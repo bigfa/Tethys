@@ -32,7 +32,7 @@ export async function getServerSessionState(): Promise<ServerSessionState> {
 
   const user = await getUserById(session.userId);
 
-  if (!user || user.deactivatedAt) {
+  if (!user || user.deactivatedAt || user.accountStatus !== "active") {
     return {
       isAuthenticated: false
     };

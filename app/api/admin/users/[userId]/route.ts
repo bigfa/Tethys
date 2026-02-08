@@ -32,8 +32,8 @@ const patchSchema = z
     }
   );
 
-function resolveAccountStatus(deactivatedAt: string | null): "active" | "suspended" {
-  return deactivatedAt ? "suspended" : "active";
+function resolveAccountStatus(accountStatus: "active" | "suspended"): "active" | "suspended" {
+  return accountStatus;
 }
 
 export async function PATCH(
@@ -67,7 +67,7 @@ export async function PATCH(
     return errorResponse(404, "NOT_FOUND", "User not found.");
   }
 
-  const currentStatus = resolveAccountStatus(target.deactivatedAt);
+  const currentStatus = resolveAccountStatus(target.accountStatus);
 
   if (target.id === auth.user.id && parsed.data.role === "user") {
     return errorResponse(400, "INVALID_OPERATION", "Admin cannot remove their own admin role.");
@@ -179,7 +179,7 @@ export async function PATCH(
     };
   }
 
-  const nextStatus = resolveAccountStatus(updatedUser.deactivatedAt);
+  const nextStatus = resolveAccountStatus(updatedUser.accountStatus);
 
   if (Object.keys(changes).length) {
     logger.info("admin_user_updated", {

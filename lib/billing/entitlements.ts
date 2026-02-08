@@ -50,7 +50,7 @@ export async function resolveEntitlement(userId: string): Promise<Entitlement> {
 
   if (subscription.graceUntil && new Date(subscription.graceUntil).getTime() > Date.now()) {
     return {
-      plan: "free",
+      plan: "pro",
       canAccessHistory: true,
       canDownloadHistory: false,
       isGraceMode: true

@@ -6,6 +6,9 @@ export const users = sqliteTable(
     id: text("id").primaryKey(),
     email: text("email").notNull(),
     role: text("role", { enum: ["user", "admin"] }).notNull().default("user"),
+    accountStatus: text("account_status", { enum: ["active", "suspended"] })
+      .notNull()
+      .default("active"),
     emailVerifiedAt: text("email_verified_at"),
     deactivatedAt: text("deactivated_at"),
     createdAt: text("created_at").notNull(),

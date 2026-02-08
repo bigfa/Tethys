@@ -21,6 +21,7 @@ export async function enqueueImageProcessTask(
     inputKey: input.inputKey,
     inputMime: input.inputMime,
     inputSizeBytes: input.inputSizeBytes,
+    softQueued: input.softQueued ?? false,
     requestedAt: new Date().toISOString()
   };
 

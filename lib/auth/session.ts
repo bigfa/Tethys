@@ -6,7 +6,6 @@ export type SessionPayload = {
   userId: string;
   email: string;
   role: "user" | "admin";
-  plan: "free" | "pro";
 };
 
 export const SESSION_COOKIE_NAME = "__session";
@@ -32,8 +31,7 @@ export async function verifySessionToken(
     if (
       typeof payload.userId !== "string" ||
       typeof payload.email !== "string" ||
-      (payload.role !== "user" && payload.role !== "admin") ||
-      (payload.plan !== "free" && payload.plan !== "pro")
+      (payload.role !== "user" && payload.role !== "admin")
     ) {
       return null;
     }
@@ -41,8 +39,7 @@ export async function verifySessionToken(
     return {
       userId: payload.userId,
       email: payload.email,
-      role: payload.role,
-      plan: payload.plan
+      role: payload.role
     };
   } catch {
     return null;

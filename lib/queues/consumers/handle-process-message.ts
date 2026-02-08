@@ -1,7 +1,8 @@
 import { resolveEntitlement } from "@/lib/billing/entitlements";
 import { processImage } from "@/lib/images/process-image";
 import { logger } from "@/lib/observability/logger";
-import { consumeFreeUsage } from "@/lib/quota/free-daily-usage";
+import { getSoftQueueDelayMs } from "@/lib/quota/check-quota";
+import { consumeFreeUsage, getFreeUsage } from "@/lib/quota/free-daily-usage";
 import type { ProcessImageQueueMessage } from "@/lib/queues/messages";
 import {
   readQueuedObject,
@@ -12,6 +13,23 @@ import { createHistoryItem, storeHistoryObjects } from "@/lib/storage/history-st
 import { updateJob } from "@/lib/store/store";
 
 export async function handleProcessImageMessage(message: ProcessImageQueueMessage): Promise<void> {
+  if (message.softQueued) {
+    const usage = await getFreeUsage(message.userId);
+    const delayMs = getSoftQueueDelayMs({
+      softQueued: true,
+      used: usage.used
+    });
+
+    if (delayMs > 0) {
+      logger.info("queued_job_soft_delay", {
+        jobId: message.jobId,
+        userId: message.userId,
+        delayMs
+      });
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+
   const stagedInput = await readQueuedObject(message.inputKey);
   if (!stagedInput) {
     await updateJob(message.jobId, {
