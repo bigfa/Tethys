@@ -133,8 +133,9 @@ export async function POST(request: Request) {
 
   const envBindings = getCloudflareEnvBindings();
   const queueReady = Boolean(envBindings.PROCESSING_QUEUE && envBindings.HISTORY);
+  const shouldEnqueue = queueReady && quota.softQueued;
 
-  if (queueReady) {
+  if (shouldEnqueue) {
     const inputBytes = new Uint8Array(await image.arrayBuffer());
     const inputKey = await storeQueuedInput({
       userId: auth.user.id,
@@ -172,7 +173,7 @@ export async function POST(request: Request) {
     }
   }
 
-  if (quota.softQueued) {
+  if (quota.softQueued && !shouldEnqueue) {
     logger.warn("job_soft_queued", { userId: auth.user.id, jobId: job.id });
   }
 
@@ -182,7 +183,9 @@ export async function POST(request: Request) {
 
   let result: Awaited<ReturnType<typeof processImage>>;
   try {
-    result = await processImage(image);
+    result = await processImage(image, {
+      allowPassthroughFallback: false
+    });
   } catch (error) {
     await updateJob(job.id, {
       status: "failed",

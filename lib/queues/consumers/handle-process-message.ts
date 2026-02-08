@@ -35,7 +35,9 @@ export async function handleProcessImageMessage(message: ProcessImageQueueMessag
   let shouldCleanupInput = false;
 
   try {
-    const output = await processImage(sourceFile);
+    const output = await processImage(sourceFile, {
+      allowPassthroughFallback: false
+    });
 
     const queuedOutputKey = await storeQueuedOutput({
       userId: message.userId,

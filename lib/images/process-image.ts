@@ -9,6 +9,10 @@ export type ProcessedImage = {
   mime: "image/png";
 };
 
+type ProcessImageOptions = {
+  allowPassthroughFallback?: boolean;
+};
+
 export function validateInputImage(file: File) {
   if (!SUPPORTED_MIME_TYPES.has(file.type)) {
     return {
@@ -93,7 +97,10 @@ async function processWithImagesBinding(file: File): Promise<ProcessedImage | nu
   }
 }
 
-export async function processImage(file: File): Promise<ProcessedImage> {
+export async function processImage(
+  file: File,
+  options?: ProcessImageOptions
+): Promise<ProcessedImage> {
   const serviceProcessed = await processWithServiceBinding(file);
   if (serviceProcessed) {
     return serviceProcessed;
@@ -102,6 +109,10 @@ export async function processImage(file: File): Promise<ProcessedImage> {
   const processed = await processWithImagesBinding(file);
   if (processed) {
     return processed;
+  }
+
+  if (options?.allowPassthroughFallback === false) {
+    throw new Error("No available background removal backend.");
   }
 
   const buffer = new Uint8Array(await file.arrayBuffer());
