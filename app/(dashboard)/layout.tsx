@@ -8,6 +8,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <Link href="/dashboard">Process</Link>
         <Link href="/dashboard/history">History</Link>
         <Link href="/dashboard/billing">Billing</Link>
+        <Link href="/dashboard/admin">Admin</Link>
       </aside>
       <section className="stack">{children}</section>
     </main>

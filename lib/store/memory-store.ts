@@ -180,6 +180,13 @@ export async function createInvite(createdByUserId: string, maxUses: number, exp
   };
 }
 
+export function listInvites(limit = 100): InviteRecord[] {
+  const store = getStore();
+  return Array.from(store.invites.values())
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+    .slice(0, limit);
+}
+
 export function revokeInvite(inviteId: string): boolean {
   const store = getStore();
   const invite = store.invites.get(inviteId);

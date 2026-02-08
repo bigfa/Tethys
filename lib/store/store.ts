@@ -365,6 +365,23 @@ export async function createInvite(
   };
 }
 
+export async function listInvites(limit = 100): Promise<InviteRecord[]> {
+  const db = getDb();
+  if (!db) {
+    return memory.listInvites(limit);
+  }
+
+  const rows = await all<InviteRow>(
+    `SELECT id, code_hash, created_by_user_id, max_uses, used_count, expires_at, revoked_at, created_at
+     FROM invite_codes
+     ORDER BY created_at DESC
+     LIMIT ?`,
+    [limit]
+  );
+
+  return rows.map(mapInviteRow);
+}
+
 export async function revokeInvite(inviteId: string): Promise<boolean> {
   const db = getDb();
   if (!db) {
