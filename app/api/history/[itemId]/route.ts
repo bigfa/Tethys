@@ -5,20 +5,20 @@ import { deleteHistoryItem } from "@/lib/storage/history-store";
 
 export async function DELETE(
   request: Request,
-  context: { params: { itemId: string } }
+  context: { params: Promise<{ itemId: string }> }
 ) {
   const auth = await getCurrentSessionUser(request);
   if (!auth) {
     return errorResponse(401, "UNAUTHORIZED", "Authentication required.");
   }
 
-  const entitlement = resolveEntitlement(auth.user.id);
+  const entitlement = await resolveEntitlement(auth.user.id);
   if (!entitlement.canDownloadHistory) {
     return errorResponse(403, "READ_ONLY", "History is read-only for your current plan state.");
   }
 
-  const { itemId } = context.params;
-  const deleted = deleteHistoryItem(auth.user.id, itemId);
+  const { itemId } = await context.params;
+  const deleted = await deleteHistoryItem(auth.user.id, itemId);
 
   if (!deleted) {
     return errorResponse(404, "NOT_FOUND", "History item not found.");

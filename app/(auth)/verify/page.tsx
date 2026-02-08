@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
-export default function VerifyPage() {
+function VerifyStatus() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [status, setStatus] = useState("Verifying...");
@@ -28,17 +28,23 @@ export default function VerifyPage() {
       }
 
       setStatus("Success. Redirecting...");
-      router.replace("/dashboard/dashboard");
+      router.replace("/dashboard");
     };
 
     verify().catch(() => setStatus("Verification failed."));
   }, [router, searchParams]);
 
+  return <p className="muted">{status}</p>;
+}
+
+export default function VerifyPage() {
   return (
     <main>
       <div className="card" style={{ maxWidth: 560, margin: "1rem auto" }}>
         <h1 style={{ margin: 0 }}>Magic Link Verification</h1>
-        <p className="muted">{status}</p>
+        <Suspense fallback={<p className="muted">Verifying...</p>}>
+          <VerifyStatus />
+        </Suspense>
       </div>
     </main>
   );

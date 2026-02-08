@@ -16,7 +16,7 @@ export async function GET(request: Request) {
     return errorResponse(401, "UNAUTHORIZED", "Authentication required.");
   }
 
-  const entitlement = resolveEntitlement(auth.user.id);
+  const entitlement = await resolveEntitlement(auth.user.id);
   if (!entitlement.canAccessHistory) {
     return errorResponse(403, "NOT_ENTITLED", "History is available for paid users only.");
   }
@@ -27,14 +27,14 @@ export async function GET(request: Request) {
     return errorResponse(400, "INVALID_QUERY", "Invalid pagination query.");
   }
 
-  const result = listHistoryItems(auth.user.id, parsed.data.limit, parsed.data.cursor ?? null);
+  const result = await listHistoryItems(auth.user.id, parsed.data.limit, parsed.data.cursor ?? null);
 
   return jsonResponse({
     items: result.items.map((item) => ({
       id: item.id,
       jobId: item.jobId,
       originalUrl: item.originalKey,
-      outputUrl: entitlement.canDownloadHistory ? item.outputKey : null,
+      outputUrl: entitlement.canDownloadHistory ? `/api/history/${item.id}/download` : null,
       downloadAllowed: entitlement.canDownloadHistory,
       createdAt: item.createdAt
     })),

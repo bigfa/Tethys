@@ -1,3 +1,6 @@
+import { getCloudflareEnvBindings } from "@/lib/cloudflare";
+import { logger } from "@/lib/observability/logger";
+
 export const SUPPORTED_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
@@ -26,10 +29,45 @@ export function validateInputImage(file: File) {
   };
 }
 
+async function processWithImagesBinding(file: File): Promise<ProcessedImage | null> {
+  const env = getCloudflareEnvBindings();
+  if (!env.IMAGES) {
+    return null;
+  }
+
+  try {
+    const transformed = await env.IMAGES.input(await file.arrayBuffer())
+      .transform({
+        format: "png",
+        // Cloudflare images foreground segmentation option.
+        segment: "foreground"
+      })
+      .output();
+
+    const response = transformed.response();
+    const output = new Uint8Array(await response.arrayBuffer());
+
+    return {
+      output,
+      mime: "image/png"
+    };
+  } catch (error) {
+    logger.warn("cloudflare_images_transform_failed", {
+      message: error instanceof Error ? error.message : "unknown"
+    });
+    return null;
+  }
+}
+
 export async function processImage(file: File): Promise<ProcessedImage> {
+  const processed = await processWithImagesBinding(file);
+  if (processed) {
+    return processed;
+  }
+
   const buffer = new Uint8Array(await file.arrayBuffer());
 
-  // Placeholder: keep output deterministic while we wire Cloudflare Images binding.
+  // Local fallback for environments without Cloudflare bindings.
   return {
     output: buffer,
     mime: "image/png"

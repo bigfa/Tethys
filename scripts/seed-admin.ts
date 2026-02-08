@@ -1,6 +1,6 @@
 #!/usr/bin/env tsx
 
-import { ensureAdminUser } from "../lib/store/memory-store";
+import { ensureAdminUser } from "../lib/store/store";
 
 function getEmailArg(argv: string[]): string | null {
   const emailFlagIndex = argv.indexOf("--email");
@@ -11,14 +11,14 @@ function getEmailArg(argv: string[]): string | null {
   return argv[emailFlagIndex + 1] ?? null;
 }
 
-function main() {
+async function main() {
   const email = getEmailArg(process.argv);
   if (!email) {
     console.error("Usage: pnpm tsx scripts/seed-admin.ts --email admin@example.com");
     process.exit(1);
   }
 
-  const user = ensureAdminUser(email);
+  const user = await ensureAdminUser(email);
   console.log(
     JSON.stringify(
       {
@@ -33,4 +33,7 @@ function main() {
   );
 }
 
-main();
+void main().catch((error) => {
+  console.error(error instanceof Error ? error.message : "Unknown error");
+  process.exit(1);
+});

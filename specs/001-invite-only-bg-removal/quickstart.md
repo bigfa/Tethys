@@ -59,6 +59,7 @@ wrangler d1 create tethys-db --local
 
 # Apply migrations
 wrangler d1 execute DB --local --file=db/migrations/0001_initial.sql
+wrangler d1 execute DB --local --file=db/migrations/0002_auth_tokens_invite_id.sql
 
 # Create R2 bucket (local)
 wrangler r2 bucket create tethys-assets --local

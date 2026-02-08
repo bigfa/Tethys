@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { POST as requestMagicLink } from "@/app/api/auth/request-link/route";
-import { createUser, resetMemoryStoreForTests } from "@/lib/store/memory-store";
+import { createUser, resetStoreForTests } from "@/lib/store/store";
 
 describe("auth request-link anti-enumeration", () => {
   beforeEach(() => {
-    resetMemoryStoreForTests();
+    resetStoreForTests();
   });
 
   it("returns the same response for existing and non-existing users", async () => {
-    createUser("existing@example.com");
+    await createUser("existing@example.com");
 
     const existingResponse = await requestMagicLink(
       new Request("http://localhost:3000/api/auth/request-link", {

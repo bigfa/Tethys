@@ -1,6 +1,6 @@
 import { getEnv } from "@/lib/env";
 import { getFreeUsage } from "@/lib/quota/free-daily-usage";
-import { getSubscription } from "@/lib/store/memory-store";
+import { getSubscription } from "@/lib/store/store";
 
 export type QuotaDecision = {
   allowed: boolean;
@@ -10,12 +10,12 @@ export type QuotaDecision = {
   softQueued: boolean;
 };
 
-export function evaluateQuota(userId: string): QuotaDecision {
+export async function evaluateQuota(userId: string): Promise<QuotaDecision> {
   const env = getEnv();
-  const subscription = getSubscription(userId);
+  const subscription = await getSubscription(userId);
 
   if (subscription.plan === "pro") {
-    const usage = getFreeUsage(userId);
+    const usage = await getFreeUsage(userId);
     const softQueued = usage.used >= env.PAID_DAILY_SOFT_THRESHOLD;
     return {
       allowed: true,
@@ -25,7 +25,7 @@ export function evaluateQuota(userId: string): QuotaDecision {
     };
   }
 
-  const usage = getFreeUsage(userId);
+  const usage = await getFreeUsage(userId);
   if (usage.remaining <= 0) {
     return {
       allowed: false,

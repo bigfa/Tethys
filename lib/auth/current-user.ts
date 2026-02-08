@@ -1,6 +1,6 @@
 import { getEnv } from "@/lib/env";
 import { readSessionCookie, verifySessionToken } from "@/lib/auth/session";
-import { getUserById } from "@/lib/store/memory-store";
+import { getUserById } from "@/lib/store/store";
 
 export async function getCurrentSessionUser(request: Request) {
   const token = readSessionCookie(request);
@@ -13,7 +13,7 @@ export async function getCurrentSessionUser(request: Request) {
     return null;
   }
 
-  const user = getUserById(session.userId);
+  const user = await getUserById(session.userId);
   if (!user || user.deactivatedAt) {
     return null;
   }

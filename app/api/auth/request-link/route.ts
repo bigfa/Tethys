@@ -9,7 +9,7 @@ import {
   getUserByEmail,
   issueMagicLinkToken,
   validateInvite
-} from "@/lib/store/memory-store";
+} from "@/lib/store/store";
 
 const requestSchema = z.object({
   email: z.string().email(),
@@ -44,10 +44,10 @@ export async function POST(request: Request) {
   }
 
   const email = parsed.data.email.toLowerCase().trim();
-  const existingUser = getUserByEmail(email);
+  const existingUser = await getUserByEmail(email);
 
   if (existingUser) {
-    const token = issueMagicLinkToken(email, getEnv().MAGIC_LINK_EXPIRY_MINUTES);
+    const token = await issueMagicLinkToken(email, getEnv().MAGIC_LINK_EXPIRY_MINUTES);
     logger.info("magic_link_issued_existing_user", { email, ip });
     logger.info("magic_link_dev_url", {
       email,
@@ -58,9 +58,13 @@ export async function POST(request: Request) {
   }
 
   if (parsed.data.inviteCode) {
-    const invite = validateInvite(parsed.data.inviteCode);
+    const invite = await validateInvite(parsed.data.inviteCode);
     if (invite) {
-      const token = issueMagicLinkToken(email, getEnv().MAGIC_LINK_EXPIRY_MINUTES, invite.id);
+      const token = await issueMagicLinkToken(
+        email,
+        getEnv().MAGIC_LINK_EXPIRY_MINUTES,
+        invite.id
+      );
       logger.info("magic_link_issued_new_user", { email, ip, inviteId: invite.id });
       logger.info("magic_link_dev_url", {
         email,

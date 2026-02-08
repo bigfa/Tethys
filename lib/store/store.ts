@@ -1,0 +1,901 @@
+import { randomUUID } from "node:crypto";
+
+import { getCloudflareEnvBindings } from "@/lib/cloudflare";
+import { logger } from "@/lib/observability/logger";
+import { generateInviteCode, generateOpaqueToken, hashValue } from "@/lib/security/tokens";
+import * as memory from "@/lib/store/memory-store";
+import type {
+  AccountDeletionRequestRecord,
+  AssetHistoryRecord,
+  AssetJobRecord,
+  AssetJobStatus,
+  DailyUsageRecord,
+  InviteRecord,
+  Plan,
+  Role,
+  SubscriptionRecord,
+  SubscriptionStatus,
+  UserRecord
+} from "@/lib/store/types";
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function normalizeEmail(email: string) {
+  return email.trim().toLowerCase();
+}
+
+function getDb() {
+  return getCloudflareEnvBindings().DB ?? null;
+}
+
+async function first<T = Record<string, unknown>>(
+  query: string,
+  values: unknown[]
+): Promise<T | null> {
+  const db = getDb();
+  if (!db) {
+    return null;
+  }
+
+  return db.prepare(query).bind(...values).first<T>();
+}
+
+async function all<T = Record<string, unknown>>(query: string, values: unknown[]): Promise<T[]> {
+  const db = getDb();
+  if (!db) {
+    return [];
+  }
+
+  const result = await db.prepare(query).bind(...values).all<T>();
+  return result.results ?? [];
+}
+
+async function run(query: string, values: unknown[]): Promise<number> {
+  const db = getDb();
+  if (!db) {
+    return 0;
+  }
+
+  const result = await db.prepare(query).bind(...values).run();
+  return result.meta?.changes ?? 0;
+}
+
+type UserRow = {
+  id: string;
+  email: string;
+  role: Role;
+  created_at: string;
+  updated_at: string;
+  deactivated_at: string | null;
+};
+
+function mapUserRow(row: UserRow): UserRecord {
+  return {
+    id: row.id,
+    email: row.email,
+    role: row.role,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    deactivatedAt: row.deactivated_at
+  };
+}
+
+type InviteRow = {
+  id: string;
+  code_hash: string;
+  created_by_user_id: string;
+  max_uses: number;
+  used_count: number;
+  expires_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+};
+
+function mapInviteRow(row: InviteRow): InviteRecord {
+  return {
+    id: row.id,
+    codeHash: row.code_hash,
+    createdByUserId: row.created_by_user_id,
+    maxUses: row.max_uses,
+    usedCount: row.used_count,
+    expiresAt: row.expires_at,
+    revokedAt: row.revoked_at,
+    createdAt: row.created_at
+  };
+}
+
+type SubscriptionRow = {
+  id: string;
+  user_id: string;
+  provider: "stripe";
+  provider_customer_id: string | null;
+  provider_subscription_id: string | null;
+  plan: Plan;
+  status: SubscriptionStatus;
+  current_period_end: string | null;
+  grace_until: string | null;
+  updated_at: string;
+};
+
+function mapSubscriptionRow(row: SubscriptionRow): SubscriptionRecord {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    provider: row.provider,
+    providerCustomerId: row.provider_customer_id,
+    providerSubscriptionId: row.provider_subscription_id,
+    plan: row.plan,
+    status: row.status,
+    currentPeriodEnd: row.current_period_end,
+    graceUntil: row.grace_until,
+    updatedAt: row.updated_at
+  };
+}
+
+type DailyUsageRow = {
+  id: string;
+  user_id: string;
+  usage_date: string;
+  successful_count: number;
+  updated_at: string;
+};
+
+function mapDailyUsageRow(row: DailyUsageRow): DailyUsageRecord {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    usageDate: row.usage_date,
+    successfulCount: row.successful_count,
+    updatedAt: row.updated_at
+  };
+}
+
+type AssetJobRow = {
+  id: string;
+  user_id: string;
+  status: AssetJobStatus;
+  input_mime: string;
+  input_size_bytes: number;
+  output_mime: string | null;
+  output_size_bytes: number | null;
+  error_code: string | null;
+  created_at: string;
+  completed_at: string | null;
+};
+
+function mapAssetJobRow(row: AssetJobRow): AssetJobRecord {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    status: row.status,
+    inputMime: row.input_mime,
+    inputSizeBytes: row.input_size_bytes,
+    outputMime: row.output_mime,
+    outputSizeBytes: row.output_size_bytes,
+    errorCode: row.error_code,
+    createdAt: row.created_at,
+    completedAt: row.completed_at
+  };
+}
+
+type AssetHistoryRow = {
+  id: string;
+  job_id: string;
+  user_id: string;
+  original_key: string;
+  output_key: string;
+  created_at: string;
+  deleted_at: string | null;
+};
+
+function mapAssetHistoryRow(row: AssetHistoryRow): AssetHistoryRecord {
+  return {
+    id: row.id,
+    jobId: row.job_id,
+    userId: row.user_id,
+    originalKey: row.original_key,
+    outputKey: row.output_key,
+    createdAt: row.created_at,
+    deletedAt: row.deleted_at
+  };
+}
+
+type AccountDeletionRequestRow = {
+  id: string;
+  user_id: string;
+  requested_at: string;
+  deadline_at: string;
+  status: "pending" | "processing" | "completed" | "failed";
+  completed_at: string | null;
+};
+
+function mapAccountDeletionRequestRow(row: AccountDeletionRequestRow): AccountDeletionRequestRecord {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    requestedAt: row.requested_at,
+    deadlineAt: row.deadline_at,
+    status: row.status,
+    completedAt: row.completed_at
+  };
+}
+
+export async function getUserByEmail(email: string): Promise<UserRecord | null> {
+  const normalized = normalizeEmail(email);
+  const db = getDb();
+  if (!db) {
+    return memory.getUserByEmail(normalized);
+  }
+
+  const row = await first<UserRow>(
+    `SELECT id, email, role, created_at, updated_at, deactivated_at
+     FROM users
+     WHERE email = ?
+     LIMIT 1`,
+    [normalized]
+  );
+
+  if (!row || row.deactivated_at) {
+    return null;
+  }
+
+  return mapUserRow(row);
+}
+
+export async function getUserById(userId: string): Promise<UserRecord | null> {
+  const db = getDb();
+  if (!db) {
+    return memory.getUserById(userId);
+  }
+
+  const row = await first<UserRow>(
+    `SELECT id, email, role, created_at, updated_at, deactivated_at
+     FROM users
+     WHERE id = ?
+     LIMIT 1`,
+    [userId]
+  );
+
+  if (!row) {
+    return null;
+  }
+
+  return mapUserRow(row);
+}
+
+export async function createUser(email: string, role: Role = "user"): Promise<UserRecord> {
+  const normalized = normalizeEmail(email);
+  const existing = await getUserByEmail(normalized);
+  if (existing) {
+    return existing;
+  }
+
+  const db = getDb();
+  if (!db) {
+    return memory.createUser(normalized, role);
+  }
+
+  const now = nowIso();
+  const id = randomUUID();
+
+  await run(
+    `INSERT INTO users (id, email, role, email_verified_at, deactivated_at, created_at, updated_at)
+     VALUES (?, ?, ?, NULL, NULL, ?, ?)`,
+    [id, normalized, role, now, now]
+  );
+
+  const subscriptionId = randomUUID();
+  await run(
+    `INSERT INTO subscriptions (
+      id, user_id, provider, provider_customer_id, provider_subscription_id,
+      plan, status, current_period_end, grace_until, updated_at
+    ) VALUES (?, ?, 'stripe', NULL, NULL, 'free', 'active', NULL, NULL, ?)
+    ON CONFLICT(user_id) DO NOTHING`,
+    [subscriptionId, id, now]
+  );
+
+  return {
+    id,
+    email: normalized,
+    role,
+    createdAt: now,
+    updatedAt: now,
+    deactivatedAt: null
+  };
+}
+
+export async function setUserRole(userId: string, role: Role): Promise<UserRecord | null> {
+  const db = getDb();
+  if (!db) {
+    return memory.setUserRole(userId, role);
+  }
+
+  const now = nowIso();
+  const changed = await run(`UPDATE users SET role = ?, updated_at = ? WHERE id = ?`, [role, now, userId]);
+  if (!changed) {
+    return null;
+  }
+
+  return getUserById(userId);
+}
+
+export async function ensureAdminUser(email: string): Promise<UserRecord> {
+  const existing = await getUserByEmail(email);
+  if (existing) {
+    return (await setUserRole(existing.id, "admin")) ?? existing;
+  }
+
+  return createUser(email, "admin");
+}
+
+export async function createInvite(
+  createdByUserId: string,
+  maxUses: number,
+  expiresAt: string | null
+): Promise<{ invite: InviteRecord; rawCode: string }> {
+  const rawCode = generateInviteCode();
+  const codeHash = hashValue(rawCode);
+  const now = nowIso();
+  const id = randomUUID();
+
+  const db = getDb();
+  if (!db) {
+    return memory.createInvite(createdByUserId, maxUses, expiresAt);
+  }
+
+  await run(
+    `INSERT INTO invite_codes (
+      id, code_hash, created_by_user_id, max_uses, used_count, expires_at, revoked_at, created_at
+    ) VALUES (?, ?, ?, ?, 0, ?, NULL, ?)`,
+    [id, codeHash, createdByUserId, maxUses, expiresAt, now]
+  );
+
+  return {
+    rawCode,
+    invite: {
+      id,
+      codeHash,
+      createdByUserId,
+      maxUses,
+      usedCount: 0,
+      expiresAt,
+      revokedAt: null,
+      createdAt: now
+    }
+  };
+}
+
+export async function revokeInvite(inviteId: string): Promise<boolean> {
+  const db = getDb();
+  if (!db) {
+    return memory.revokeInvite(inviteId);
+  }
+
+  const changed = await run(
+    `UPDATE invite_codes
+     SET revoked_at = ?
+     WHERE id = ? AND revoked_at IS NULL`,
+    [nowIso(), inviteId]
+  );
+
+  return changed > 0;
+}
+
+export async function validateInvite(rawCode: string): Promise<InviteRecord | null> {
+  const db = getDb();
+  if (!db) {
+    return memory.validateInvite(rawCode);
+  }
+
+  const codeHash = hashValue(rawCode);
+  const now = nowIso();
+
+  const row = await first<InviteRow>(
+    `SELECT id, code_hash, created_by_user_id, max_uses, used_count, expires_at, revoked_at, created_at
+     FROM invite_codes
+     WHERE code_hash = ?
+       AND revoked_at IS NULL
+       AND used_count < max_uses
+       AND (expires_at IS NULL OR expires_at > ?)
+     LIMIT 1`,
+    [codeHash, now]
+  );
+
+  return row ? mapInviteRow(row) : null;
+}
+
+export async function consumeInvite(inviteId: string): Promise<boolean> {
+  const db = getDb();
+  if (!db) {
+    return memory.consumeInvite(inviteId);
+  }
+
+  const changed = await run(
+    `UPDATE invite_codes
+     SET used_count = used_count + 1
+     WHERE id = ?
+       AND revoked_at IS NULL
+       AND used_count < max_uses
+       AND (expires_at IS NULL OR expires_at > ?)`,
+    [inviteId, nowIso()]
+  );
+
+  return changed > 0;
+}
+
+export async function issueMagicLinkToken(
+  email: string,
+  expiryMinutes: number,
+  inviteId: string | null = null
+): Promise<string> {
+  const normalized = normalizeEmail(email);
+  const db = getDb();
+  if (!db) {
+    return memory.issueMagicLinkToken(normalized, expiryMinutes, inviteId);
+  }
+
+  const rawToken = generateOpaqueToken();
+  const now = nowIso();
+  const expiresAt = new Date(Date.now() + expiryMinutes * 60_000).toISOString();
+
+  await run(
+    `INSERT INTO auth_tokens (id, email, token_hash, invite_id, purpose, expires_at, used_at, created_at)
+     VALUES (?, ?, ?, ?, 'login_magic_link', ?, NULL, ?)`,
+    [randomUUID(), normalized, hashValue(rawToken), inviteId, expiresAt, now]
+  );
+
+  return rawToken;
+}
+
+export async function consumeMagicLinkToken(
+  rawToken: string
+): Promise<{ email: string; inviteId: string | null } | null> {
+  const db = getDb();
+  if (!db) {
+    return memory.consumeMagicLinkToken(rawToken);
+  }
+
+  const tokenHash = hashValue(rawToken);
+  const now = nowIso();
+  const row = await first<{
+    id: string;
+    email: string;
+    invite_id: string | null;
+    used_at: string | null;
+    expires_at: string;
+  }>(
+    `SELECT id, email, invite_id, used_at, expires_at
+     FROM auth_tokens
+     WHERE token_hash = ?
+     LIMIT 1`,
+    [tokenHash]
+  );
+
+  if (!row || row.used_at || row.expires_at <= now) {
+    return null;
+  }
+
+  const changed = await run(`UPDATE auth_tokens SET used_at = ? WHERE id = ? AND used_at IS NULL`, [now, row.id]);
+  if (!changed) {
+    return null;
+  }
+
+  return {
+    email: row.email,
+    inviteId: row.invite_id
+  };
+}
+
+export async function getSubscription(userId: string): Promise<SubscriptionRecord> {
+  const db = getDb();
+  if (!db) {
+    return memory.getSubscription(userId);
+  }
+
+  const row = await first<SubscriptionRow>(
+    `SELECT id, user_id, provider, provider_customer_id, provider_subscription_id,
+            plan, status, current_period_end, grace_until, updated_at
+     FROM subscriptions
+     WHERE user_id = ?
+     LIMIT 1`,
+    [userId]
+  );
+
+  if (row) {
+    return mapSubscriptionRow(row);
+  }
+
+  const now = nowIso();
+  const fallback: SubscriptionRecord = {
+    id: randomUUID(),
+    userId,
+    provider: "stripe",
+    providerCustomerId: null,
+    providerSubscriptionId: null,
+    plan: "free",
+    status: "active",
+    currentPeriodEnd: null,
+    graceUntil: null,
+    updatedAt: now
+  };
+
+  await run(
+    `INSERT INTO subscriptions (
+      id, user_id, provider, provider_customer_id, provider_subscription_id,
+      plan, status, current_period_end, grace_until, updated_at
+    ) VALUES (?, ?, 'stripe', NULL, NULL, 'free', 'active', NULL, NULL, ?)
+    ON CONFLICT(user_id) DO NOTHING`,
+    [fallback.id, userId, now]
+  );
+
+  return fallback;
+}
+
+export async function upsertSubscription(
+  userId: string,
+  plan: Plan,
+  status: SubscriptionStatus,
+  metadata?: {
+    providerCustomerId?: string | null;
+    providerSubscriptionId?: string | null;
+    currentPeriodEnd?: string | null;
+    graceUntil?: string | null;
+  }
+): Promise<SubscriptionRecord> {
+  const db = getDb();
+  if (!db) {
+    return memory.upsertSubscription(userId, plan, status, metadata);
+  }
+
+  const current = await getSubscription(userId);
+  const next: SubscriptionRecord = {
+    ...current,
+    plan,
+    status,
+    providerCustomerId: metadata?.providerCustomerId ?? current.providerCustomerId,
+    providerSubscriptionId: metadata?.providerSubscriptionId ?? current.providerSubscriptionId,
+    currentPeriodEnd: metadata?.currentPeriodEnd ?? current.currentPeriodEnd,
+    graceUntil: metadata?.graceUntil ?? current.graceUntil,
+    updatedAt: nowIso()
+  };
+
+  await run(
+    `INSERT INTO subscriptions (
+      id, user_id, provider, provider_customer_id, provider_subscription_id,
+      plan, status, current_period_end, grace_until, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET
+      provider = excluded.provider,
+      provider_customer_id = excluded.provider_customer_id,
+      provider_subscription_id = excluded.provider_subscription_id,
+      plan = excluded.plan,
+      status = excluded.status,
+      current_period_end = excluded.current_period_end,
+      grace_until = excluded.grace_until,
+      updated_at = excluded.updated_at`,
+    [
+      next.id,
+      next.userId,
+      next.provider,
+      next.providerCustomerId,
+      next.providerSubscriptionId,
+      next.plan,
+      next.status,
+      next.currentPeriodEnd,
+      next.graceUntil,
+      next.updatedAt
+    ]
+  );
+
+  return next;
+}
+
+export async function getDailyUsage(userId: string, usageDate: string): Promise<DailyUsageRecord> {
+  const db = getDb();
+  if (!db) {
+    return memory.getDailyUsage(userId, usageDate);
+  }
+
+  const row = await first<DailyUsageRow>(
+    `SELECT id, user_id, usage_date, successful_count, updated_at
+     FROM daily_usage
+     WHERE user_id = ? AND usage_date = ?
+     LIMIT 1`,
+    [userId, usageDate]
+  );
+
+  if (row) {
+    return mapDailyUsageRow(row);
+  }
+
+  const record: DailyUsageRecord = {
+    id: randomUUID(),
+    userId,
+    usageDate,
+    successfulCount: 0,
+    updatedAt: nowIso()
+  };
+
+  await run(
+    `INSERT INTO daily_usage (id, user_id, usage_date, successful_count, updated_at)
+     VALUES (?, ?, ?, 0, ?)
+     ON CONFLICT(user_id, usage_date) DO NOTHING`,
+    [record.id, record.userId, record.usageDate, record.updatedAt]
+  );
+
+  return record;
+}
+
+export async function incrementDailyUsage(userId: string, usageDate: string): Promise<DailyUsageRecord> {
+  const db = getDb();
+  if (!db) {
+    return memory.incrementDailyUsage(userId, usageDate);
+  }
+
+  const now = nowIso();
+  await run(
+    `INSERT INTO daily_usage (id, user_id, usage_date, successful_count, updated_at)
+     VALUES (?, ?, ?, 1, ?)
+     ON CONFLICT(user_id, usage_date)
+     DO UPDATE SET successful_count = successful_count + 1, updated_at = excluded.updated_at`,
+    [randomUUID(), userId, usageDate, now]
+  );
+
+  return getDailyUsage(userId, usageDate);
+}
+
+export async function createJob(input: {
+  userId: string;
+  inputMime: string;
+  inputSizeBytes: number;
+  status?: AssetJobStatus;
+}): Promise<AssetJobRecord> {
+  const db = getDb();
+  if (!db) {
+    return memory.createJob(input);
+  }
+
+  const record: AssetJobRecord = {
+    id: randomUUID(),
+    userId: input.userId,
+    status: input.status ?? "queued",
+    inputMime: input.inputMime,
+    inputSizeBytes: input.inputSizeBytes,
+    outputMime: null,
+    outputSizeBytes: null,
+    errorCode: null,
+    createdAt: nowIso(),
+    completedAt: null
+  };
+
+  await run(
+    `INSERT INTO asset_jobs (
+      id, user_id, status, input_mime, input_size_bytes,
+      output_mime, output_size_bytes, error_code, created_at, completed_at
+    ) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, ?, NULL)`,
+    [record.id, record.userId, record.status, record.inputMime, record.inputSizeBytes, record.createdAt]
+  );
+
+  return record;
+}
+
+export async function updateJob(
+  jobId: string,
+  patch: Partial<Pick<AssetJobRecord, "status" | "outputMime" | "outputSizeBytes" | "errorCode" | "completedAt">>
+): Promise<AssetJobRecord | null> {
+  const db = getDb();
+  if (!db) {
+    return memory.updateJob(jobId, patch);
+  }
+
+  const sets: string[] = [];
+  const values: unknown[] = [];
+
+  if (patch.status !== undefined) {
+    sets.push("status = ?");
+    values.push(patch.status);
+  }
+  if (patch.outputMime !== undefined) {
+    sets.push("output_mime = ?");
+    values.push(patch.outputMime);
+  }
+  if (patch.outputSizeBytes !== undefined) {
+    sets.push("output_size_bytes = ?");
+    values.push(patch.outputSizeBytes);
+  }
+  if (patch.errorCode !== undefined) {
+    sets.push("error_code = ?");
+    values.push(patch.errorCode);
+  }
+  if (patch.completedAt !== undefined) {
+    sets.push("completed_at = ?");
+    values.push(patch.completedAt);
+  }
+
+  if (!sets.length) {
+    const row = await first<AssetJobRow>(
+      `SELECT id, user_id, status, input_mime, input_size_bytes,
+              output_mime, output_size_bytes, error_code, created_at, completed_at
+       FROM asset_jobs
+       WHERE id = ?
+       LIMIT 1`,
+      [jobId]
+    );
+    return row ? mapAssetJobRow(row) : null;
+  }
+
+  values.push(jobId);
+  const changed = await run(`UPDATE asset_jobs SET ${sets.join(", ")} WHERE id = ?`, values);
+  if (!changed) {
+    return null;
+  }
+
+  const row = await first<AssetJobRow>(
+    `SELECT id, user_id, status, input_mime, input_size_bytes,
+            output_mime, output_size_bytes, error_code, created_at, completed_at
+     FROM asset_jobs
+     WHERE id = ?
+     LIMIT 1`,
+    [jobId]
+  );
+
+  return row ? mapAssetJobRow(row) : null;
+}
+
+export async function addHistoryItem(input: {
+  userId: string;
+  jobId: string;
+  originalKey: string;
+  outputKey: string;
+}): Promise<AssetHistoryRecord> {
+  const db = getDb();
+  if (!db) {
+    return memory.addHistoryItem(input);
+  }
+
+  const record: AssetHistoryRecord = {
+    id: randomUUID(),
+    userId: input.userId,
+    jobId: input.jobId,
+    originalKey: input.originalKey,
+    outputKey: input.outputKey,
+    createdAt: nowIso(),
+    deletedAt: null
+  };
+
+  await run(
+    `INSERT INTO asset_history_items (
+      id, job_id, user_id, original_key, output_key, created_at, deleted_at
+    ) VALUES (?, ?, ?, ?, ?, ?, NULL)`,
+    [
+      record.id,
+      record.jobId,
+      record.userId,
+      record.originalKey,
+      record.outputKey,
+      record.createdAt
+    ]
+  );
+
+  return record;
+}
+
+export async function listHistory(
+  userId: string,
+  limit: number,
+  cursor?: string | null
+): Promise<{ items: AssetHistoryRecord[]; nextCursor: string | null }> {
+  const db = getDb();
+  if (!db) {
+    return memory.listHistory(userId, limit, cursor);
+  }
+
+  const rows = await all<AssetHistoryRow>(
+    `SELECT id, job_id, user_id, original_key, output_key, created_at, deleted_at
+     FROM asset_history_items
+     WHERE user_id = ? AND deleted_at IS NULL
+     ORDER BY created_at DESC`,
+    [userId]
+  );
+
+  const items = rows.map(mapAssetHistoryRow);
+  let start = 0;
+  if (cursor) {
+    const index = items.findIndex((item) => item.id === cursor);
+    if (index >= 0) {
+      start = index + 1;
+    }
+  }
+
+  const page = items.slice(start, start + limit);
+  const nextCursor = start + limit < items.length ? page[page.length - 1]?.id ?? null : null;
+
+  return {
+    items: page,
+    nextCursor
+  };
+}
+
+export async function getHistoryItemById(userId: string, itemId: string): Promise<AssetHistoryRecord | null> {
+  const db = getDb();
+  if (!db) {
+    const listed = memory.listHistory(userId, 10_000, null).items;
+    return listed.find((item) => item.id === itemId) ?? null;
+  }
+
+  const row = await first<AssetHistoryRow>(
+    `SELECT id, job_id, user_id, original_key, output_key, created_at, deleted_at
+     FROM asset_history_items
+     WHERE id = ? AND user_id = ? AND deleted_at IS NULL
+     LIMIT 1`,
+    [itemId, userId]
+  );
+
+  return row ? mapAssetHistoryRow(row) : null;
+}
+
+export async function softDeleteHistoryItem(userId: string, itemId: string): Promise<boolean> {
+  const db = getDb();
+  if (!db) {
+    return memory.softDeleteHistoryItem(userId, itemId);
+  }
+
+  const changed = await run(
+    `UPDATE asset_history_items
+     SET deleted_at = ?
+     WHERE id = ? AND user_id = ? AND deleted_at IS NULL`,
+    [nowIso(), itemId, userId]
+  );
+
+  return changed > 0;
+}
+
+export async function requestAccountDeletion(userId: string): Promise<AccountDeletionRequestRecord> {
+  const db = getDb();
+  if (!db) {
+    return memory.requestAccountDeletion(userId);
+  }
+
+  const existing = await first<AccountDeletionRequestRow>(
+    `SELECT id, user_id, requested_at, deadline_at, status, completed_at
+     FROM account_deletion_requests
+     WHERE user_id = ?
+     LIMIT 1`,
+    [userId]
+  );
+
+  if (existing) {
+    return mapAccountDeletionRequestRow(existing);
+  }
+
+  const now = Date.now();
+  const requestedAt = new Date(now).toISOString();
+  const deadlineAt = new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString();
+
+  const record: AccountDeletionRequestRecord = {
+    id: randomUUID(),
+    userId,
+    requestedAt,
+    deadlineAt,
+    status: "pending",
+    completedAt: null
+  };
+
+  await run(
+    `INSERT INTO account_deletion_requests (id, user_id, requested_at, deadline_at, status, completed_at)
+     VALUES (?, ?, ?, ?, 'pending', NULL)`,
+    [record.id, record.userId, record.requestedAt, record.deadlineAt]
+  );
+
+  await run(`UPDATE users SET deactivated_at = ?, updated_at = ? WHERE id = ?`, [requestedAt, requestedAt, userId]);
+
+  logger.info("account_deletion_requested", { userId, deadline: deadlineAt });
+
+  return record;
+}
+
+export function resetStoreForTests() {
+  memory.resetMemoryStoreForTests();
+}

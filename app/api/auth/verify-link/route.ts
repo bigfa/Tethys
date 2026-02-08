@@ -11,7 +11,7 @@ import {
   createUser,
   getSubscription,
   getUserByEmail
-} from "@/lib/store/memory-store";
+} from "@/lib/store/store";
 
 const requestSchema = z.object({
   token: z.string().min(16)
@@ -41,27 +41,27 @@ export async function POST(request: Request) {
     return errorResponse(400, "INVALID_REQUEST", "Invalid request body.");
   }
 
-  const tokenData = consumeMagicLinkToken(parsed.data.token);
+  const tokenData = await consumeMagicLinkToken(parsed.data.token);
   if (!tokenData) {
     return errorResponse(400, "INVALID_TOKEN", "Invalid or expired token.");
   }
 
-  let user = getUserByEmail(tokenData.email);
+  let user = await getUserByEmail(tokenData.email);
 
   if (!user) {
     if (!tokenData.inviteId) {
       return errorResponse(400, "INVALID_TOKEN", "Invalid or expired token.");
     }
 
-    const consumed = consumeInvite(tokenData.inviteId);
+    const consumed = await consumeInvite(tokenData.inviteId);
     if (!consumed) {
       return errorResponse(400, "INVALID_TOKEN", "Invalid or expired token.");
     }
 
-    user = createUser(tokenData.email, "user");
+    user = await createUser(tokenData.email, "user");
   }
 
-  const subscription = getSubscription(user.id);
+  const subscription = await getSubscription(user.id);
   const plan = subscription.plan === "pro" ? "pro" : "free";
 
   const sessionToken = await createSessionToken(

@@ -40,6 +40,7 @@ export const authTokens = sqliteTable(
     id: text("id").primaryKey(),
     email: text("email").notNull(),
     tokenHash: text("token_hash").notNull(),
+    inviteId: text("invite_id"),
     purpose: text("purpose").notNull(),
     expiresAt: text("expires_at").notNull(),
     usedAt: text("used_at"),

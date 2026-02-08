@@ -1,4 +1,4 @@
-import { getDailyUsage, incrementDailyUsage } from "@/lib/store/memory-store";
+import { getDailyUsage, incrementDailyUsage } from "@/lib/store/store";
 
 export const FREE_DAILY_LIMIT = 10;
 
@@ -6,8 +6,8 @@ export function getUtcUsageDate(at = new Date()): string {
   return at.toISOString().slice(0, 10);
 }
 
-export function getFreeUsage(userId: string, usageDate = getUtcUsageDate()) {
-  const usage = getDailyUsage(userId, usageDate);
+export async function getFreeUsage(userId: string, usageDate = getUtcUsageDate()) {
+  const usage = await getDailyUsage(userId, usageDate);
   return {
     usageDate,
     used: usage.successfulCount,
@@ -15,8 +15,8 @@ export function getFreeUsage(userId: string, usageDate = getUtcUsageDate()) {
   };
 }
 
-export function consumeFreeUsage(userId: string, usageDate = getUtcUsageDate()) {
-  const usage = incrementDailyUsage(userId, usageDate);
+export async function consumeFreeUsage(userId: string, usageDate = getUtcUsageDate()) {
+  const usage = await incrementDailyUsage(userId, usageDate);
   return {
     usageDate,
     used: usage.successfulCount,

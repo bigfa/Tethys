@@ -3,11 +3,11 @@ import { resolveEntitlement } from "@/lib/billing/entitlements";
 import { errorResponse, jsonResponse } from "@/lib/http";
 import { logger } from "@/lib/observability/logger";
 import { evaluateQuota } from "@/lib/quota/check-quota";
-import { consumeFreeUsage, getFreeUsage } from "@/lib/quota/free-daily-usage";
+import { consumeFreeUsage } from "@/lib/quota/free-daily-usage";
 import { consumeRateLimit } from "@/lib/security/rate-limit";
 import { processImage, validateInputImage } from "@/lib/images/process-image";
-import { createHistoryItem } from "@/lib/storage/history-store";
-import { createJob, updateJob } from "@/lib/store/memory-store";
+import { createHistoryItem, storeHistoryObjects } from "@/lib/storage/history-store";
+import { createJob, updateJob } from "@/lib/store/store";
 
 function toDataUrl(bytes: Uint8Array, mime: string) {
   return `data:${mime};base64,${Buffer.from(bytes).toString("base64")}`;
@@ -45,14 +45,14 @@ export async function POST(request: Request) {
     return errorResponse(400, "UNSUPPORTED_IMAGE", "Only JPEG, PNG, and WebP are supported.");
   }
 
-  const entitlement = resolveEntitlement(auth.user.id);
-  const quota = evaluateQuota(auth.user.id);
+  const entitlement = await resolveEntitlement(auth.user.id);
+  const quota = await evaluateQuota(auth.user.id);
 
   if (!quota.allowed) {
     return errorResponse(402, "UPGRADE_REQUIRED", "Daily free quota exhausted.");
   }
 
-  const job = createJob({
+  const job = await createJob({
     userId: auth.user.id,
     inputMime: image.type,
     inputSizeBytes: image.size,
@@ -66,24 +66,35 @@ export async function POST(request: Request) {
   const result = await processImage(image);
   const downloadUrl = toDataUrl(result.output, result.mime);
 
-  updateJob(job.id, {
+  await updateJob(job.id, {
     status: "succeeded",
     outputMime: result.mime,
     outputSizeBytes: result.output.byteLength,
     completedAt: new Date().toISOString()
   });
 
-  let usageState = getFreeUsage(auth.user.id);
-  if (entitlement.plan === "free") {
-    usageState = consumeFreeUsage(auth.user.id);
-  }
+  const usageState = await consumeFreeUsage(auth.user.id);
 
   if (entitlement.plan === "pro") {
-    createHistoryItem({
+    const originalBytes = new Uint8Array(await image.arrayBuffer());
+    const objectKeys = await storeHistoryObjects({
       userId: auth.user.id,
       jobId: job.id,
-      originalKey: `memory://job/${job.id}/original`,
-      outputKey: downloadUrl
+      original: {
+        bytes: originalBytes,
+        mime: image.type
+      },
+      output: {
+        bytes: result.output,
+        mime: result.mime
+      }
+    });
+
+    await createHistoryItem({
+      userId: auth.user.id,
+      jobId: job.id,
+      originalKey: objectKeys.originalKey,
+      outputKey: objectKeys.outputKey
     });
   }
 

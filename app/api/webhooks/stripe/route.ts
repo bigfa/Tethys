@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     return errorResponse(400, "INVALID_SIGNATURE", "Invalid Stripe signature.");
   }
 
-  const result = syncStripeEvent(event as never);
+  const result = await syncStripeEvent(event as never);
 
   return jsonResponse({
     received: true,

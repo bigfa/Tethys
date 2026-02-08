@@ -1,5 +1,5 @@
 import { computeGraceUntil } from "@/lib/billing/grace-period";
-import { upsertSubscription } from "@/lib/store/memory-store";
+import { upsertSubscription } from "@/lib/store/store";
 import type { SubscriptionStatus } from "@/lib/store/types";
 
 type StripeEvent = {
@@ -38,7 +38,9 @@ function normalizeStatus(status: string | undefined): SubscriptionStatus {
   return "incomplete";
 }
 
-export function syncStripeEvent(event: StripeEvent): { handled: boolean; userId?: string } {
+export async function syncStripeEvent(
+  event: StripeEvent
+): Promise<{ handled: boolean; userId?: string }> {
   const object = event.data?.object;
   const userId = object?.metadata?.userId;
   if (!userId) {
@@ -52,7 +54,7 @@ export function syncStripeEvent(event: StripeEvent): { handled: boolean; userId?
       ? new Date(object.current_period_end * 1000).toISOString()
       : null;
 
-  upsertSubscription(userId, plan, status, {
+  await upsertSubscription(userId, plan, status, {
     providerCustomerId: object.customer ?? null,
     providerSubscriptionId: object.id ?? null,
     currentPeriodEnd,

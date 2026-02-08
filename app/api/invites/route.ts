@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getCurrentSessionUser } from "@/lib/auth/current-user";
 import { errorResponse, jsonResponse } from "@/lib/http";
 import { consumeRateLimit } from "@/lib/security/rate-limit";
-import { createInvite, revokeInvite } from "@/lib/store/memory-store";
+import { createInvite, revokeInvite } from "@/lib/store/store";
 
 const createSchema = z.object({
   maxUses: z.coerce.number().int().positive().max(500),
@@ -46,7 +46,7 @@ export async function POST(request: Request) {
     return errorResponse(400, "INVALID_REQUEST", "Invalid request body.");
   }
 
-  const { invite, rawCode } = createInvite(
+  const { invite, rawCode } = await createInvite(
     auth.user.id,
     parsed.data.maxUses,
     parsed.data.expiresAt ?? null
@@ -85,7 +85,7 @@ export async function DELETE(request: Request) {
     return errorResponse(400, "INVALID_REQUEST", "Invalid request body.");
   }
 
-  const revoked = revokeInvite(parsed.data.inviteCodeId);
+  const revoked = await revokeInvite(parsed.data.inviteCodeId);
   if (!revoked) {
     return errorResponse(404, "NOT_FOUND", "Invite code not found.");
   }

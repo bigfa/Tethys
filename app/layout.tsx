@@ -42,7 +42,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <Link href="/register" className="muted">
                   Register
                 </Link>
-                <Link href="/dashboard/dashboard">Dashboard</Link>
+                <Link href="/dashboard">Dashboard</Link>
               </div>
             </div>
           </main>

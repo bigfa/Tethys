@@ -1,4 +1,4 @@
-import { getSubscription } from "@/lib/store/memory-store";
+import { getSubscription } from "@/lib/store/store";
 
 export type Entitlement = {
   plan: "free" | "pro";
@@ -7,8 +7,8 @@ export type Entitlement = {
   isGraceMode: boolean;
 };
 
-export function resolveEntitlement(userId: string): Entitlement {
-  const subscription = getSubscription(userId);
+export async function resolveEntitlement(userId: string): Promise<Entitlement> {
+  const subscription = await getSubscription(userId);
 
   if (subscription.plan === "pro" && (subscription.status === "active" || subscription.status === "trialing")) {
     return {
