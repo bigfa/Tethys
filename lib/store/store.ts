@@ -3,12 +3,15 @@ import { logger } from "@/lib/observability/logger";
 import { generateInviteCode, generateOpaqueToken, hashValue } from "@/lib/security/tokens";
 import * as memory from "@/lib/store/memory-store";
 import type {
+  AccountStatus,
   AccountDeletionRequestRecord,
+  AdminUserListItem,
   AssetHistoryRecord,
   AssetJobRecord,
   AssetJobStatus,
   DailyUsageRecord,
   InviteRecord,
+  ListUsersForAdminInput,
   Plan,
   Role,
   SubscriptionRecord,
@@ -220,6 +223,46 @@ function mapAccountDeletionRequestRow(row: AccountDeletionRequestRow): AccountDe
   };
 }
 
+type AdminUserListRow = {
+  id: string;
+  email: string;
+  role: Role;
+  created_at: string;
+  updated_at: string;
+  deactivated_at: string | null;
+  plan: Plan;
+  subscription_status: SubscriptionStatus | null;
+  today_usage: number | null;
+};
+
+function mapAdminUserListRow(row: AdminUserListRow): AdminUserListItem {
+  return {
+    id: row.id,
+    email: row.email,
+    role: row.role,
+    accountStatus: row.deactivated_at ? "suspended" : "active",
+    plan: row.plan,
+    subscriptionStatus: row.subscription_status ?? "active",
+    todayUsageCount: row.today_usage ?? 0,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    deactivatedAt: row.deactivated_at
+  };
+}
+
+function decodeAdminCursor(cursor: string | null | undefined): { createdAt: string; id: string } | null {
+  if (!cursor) {
+    return null;
+  }
+
+  const [createdAt, id] = cursor.split("|");
+  if (!createdAt || !id) {
+    return null;
+  }
+
+  return { createdAt, id };
+}
+
 export async function getUserByEmail(email: string): Promise<UserRecord | null> {
   const normalized = normalizeEmail(email);
   const db = getDb();
@@ -317,6 +360,102 @@ export async function setUserRole(userId: string, role: Role): Promise<UserRecor
   }
 
   return getUserById(userId);
+}
+
+export async function setUserStatus(userId: string, status: AccountStatus): Promise<UserRecord | null> {
+  const db = getDb();
+  if (!db) {
+    return memory.setUserStatus(userId, status);
+  }
+
+  const now = nowIso();
+  const deactivatedAt = status === "suspended" ? now : null;
+  const changed = await run(
+    `UPDATE users
+     SET deactivated_at = ?, updated_at = ?
+     WHERE id = ?`,
+    [deactivatedAt, now, userId]
+  );
+  if (!changed) {
+    return null;
+  }
+
+  return getUserById(userId);
+}
+
+export async function listUsersForAdmin(
+  input: ListUsersForAdminInput
+): Promise<{ items: AdminUserListItem[]; nextCursor: string | null }> {
+  const db = getDb();
+  if (!db) {
+    return memory.listUsersForAdmin(input);
+  }
+
+  const cappedLimit = Math.min(Math.max(input.limit, 1), 100);
+  const usageDate = new Date().toISOString().slice(0, 10);
+  const cursor = decodeAdminCursor(input.cursor);
+  const filters: string[] = [];
+  const values: unknown[] = [usageDate];
+
+  const normalizedSearch = input.search?.trim().toLowerCase();
+  if (normalizedSearch) {
+    filters.push("LOWER(u.email) LIKE ?");
+    values.push(`%${normalizedSearch}%`);
+  }
+
+  if (input.role) {
+    filters.push("u.role = ?");
+    values.push(input.role);
+  }
+
+  if (input.plan) {
+    filters.push("CASE WHEN u.role = 'admin' THEN 'pro' ELSE COALESCE(s.plan, 'free') END = ?");
+    values.push(input.plan);
+  }
+
+  if (input.status === "active") {
+    filters.push("u.deactivated_at IS NULL");
+  } else if (input.status === "suspended") {
+    filters.push("u.deactivated_at IS NOT NULL");
+  }
+
+  if (cursor) {
+    filters.push("(u.created_at < ? OR (u.created_at = ? AND u.id < ?))");
+    values.push(cursor.createdAt, cursor.createdAt, cursor.id);
+  }
+
+  const whereClause = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
+  values.push(cappedLimit + 1);
+
+  const rows = await all<AdminUserListRow>(
+    `SELECT
+        u.id,
+        u.email,
+        u.role,
+        u.created_at,
+        u.updated_at,
+        u.deactivated_at,
+        CASE WHEN u.role = 'admin' THEN 'pro' ELSE COALESCE(s.plan, 'free') END AS plan,
+        COALESCE(s.status, 'active') AS subscription_status,
+        COALESCE(d.successful_count, 0) AS today_usage
+     FROM users u
+     LEFT JOIN subscriptions s ON s.user_id = u.id
+     LEFT JOIN daily_usage d ON d.user_id = u.id AND d.usage_date = ?
+     ${whereClause}
+     ORDER BY u.created_at DESC, u.id DESC
+     LIMIT ?`,
+    values
+  );
+
+  const hasMore = rows.length > cappedLimit;
+  const pageRows = rows.slice(0, cappedLimit);
+  const items = pageRows.map(mapAdminUserListRow);
+  const last = items[items.length - 1];
+
+  return {
+    items,
+    nextCursor: hasMore && last ? `${last.createdAt}|${last.id}` : null
+  };
 }
 
 export async function ensureAdminUser(email: string): Promise<UserRecord> {

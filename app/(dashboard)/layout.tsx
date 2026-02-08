@@ -1,15 +1,34 @@
 import Link from "next/link";
 
-export default function DashboardLayout({ children }: { children: React.ReactNode }) {
+import { getServerSessionState } from "@/lib/auth/server-session";
+
+export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
+  const session = await getServerSessionState();
+
   return (
-    <main className="grid two" style={{ alignItems: "start" }}>
-      <aside className="card stack" style={{ position: "sticky", top: "1rem" }}>
+    <main className="dashboard-shell">
+      <header className="card dashboard-nav">
         <h2 style={{ margin: 0 }}>Workspace</h2>
-        <Link href="/dashboard">Process</Link>
-        <Link href="/dashboard/history">History</Link>
-        <Link href="/dashboard/billing">Billing</Link>
-        <Link href="/dashboard/admin">Admin</Link>
-      </aside>
+        <nav className="dashboard-nav__links" aria-label="Dashboard navigation">
+          <Link href="/" className="dashboard-nav__link">
+            Home Uploader
+          </Link>
+          <Link href="/dashboard" className="dashboard-nav__link">
+            Overview
+          </Link>
+          <Link href="/dashboard/history" className="dashboard-nav__link">
+            History
+          </Link>
+          <Link href="/dashboard/billing" className="dashboard-nav__link">
+            Billing
+          </Link>
+          {session.role === "admin" ? (
+            <Link href="/dashboard/admin" className="dashboard-nav__link">
+              Admin
+            </Link>
+          ) : null}
+        </nav>
+      </header>
       <section className="stack">{children}</section>
     </main>
   );

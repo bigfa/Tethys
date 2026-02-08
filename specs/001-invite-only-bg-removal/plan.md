@@ -5,19 +5,19 @@
 
 ## Summary
 
-Build a Next.js web app deployed on Cloudflare with invite-only email magic-link auth, free-tier image background removal (10/day, no server-side history), and paid-tier unlimited processing with saved history, plus a UX refresh that includes session-aware homepage CTAs, multi-source upload inputs (file/drop/paste/url), client-local free history, and compare/reveal transition animation.
+Build a Next.js web app deployed on Cloudflare with invite-only email magic-link auth, free-tier image background removal (10/day, no server-side history), and paid-tier unlimited processing with saved history, plus a homepage-first UX that includes session-aware CTAs, multi-source upload inputs (file/drop/paste/url), one unified top display stage (preview + processing + result, max 600x600), client-local free history, horizontal dashboard navigation, and a dedicated table-based admin user-management panel with manual plan assignment.
 
 ## Technical Context
 
 **Language/Version**: TypeScript 5.x, Node.js 20, Next.js App Router 15.x  
 **Primary Dependencies**: `next`, `react`, `zod`, `drizzle-orm`, `jose`, `stripe`, `resend`, Cloudflare bindings (`@cloudflare/next-on-pages`)  
-**Browser APIs**: Clipboard API, Drag and Drop API, localStorage (or IndexedDB fallback), `prefers-reduced-motion` media query  
+**Browser APIs**: Clipboard API, Drag and Drop API, localStorage (or IndexedDB fallback), `prefers-reduced-motion` media query, `requestAnimationFrame`  
 **Storage**: Cloudflare D1 (relational metadata), Cloudflare R2 (paid history files), Cloudflare Images transforms  
 **Testing**: Vitest (unit), Playwright (E2E), API integration tests for auth/quota/billing flows  
 **Target Platform**: Cloudflare Workers/Pages runtime for Next.js deployment  
 **Project Type**: Web application (single Next.js repo with server routes)  
 **Performance Goals**: p95 processing latency < 20s for <=10 MB images; auth roundtrip < 2m including email click  
-**Constraints**: Daily quota correctness for free tier; secure token handling; bounded cost under abuse; robust URL-ingestion handling for CORS/reachability failures; reduced-motion accessible animation fallbacks  
+**Constraints**: Daily quota correctness for free tier; secure token handling; bounded cost under abuse; robust URL-ingestion handling for CORS/reachability failures; reduced-motion accessible animation fallbacks; homepage uploader must be auth-gated for processing while still supporting pre-submit preview; unified display stage must stay within 600x600 bounds; plan resolution must define deterministic precedence between billing, manual admin assignment, and admin forced-pro  
 **Scale/Scope**: Initial production target 10k-100k image jobs/month
 
 ## Constitution Check
@@ -50,18 +50,19 @@ specs/001-invite-only-bg-removal/
 ```text
 app/
 ├── layout.tsx                          # Root layout (html, body, fonts)
-├── (marketing)/page.tsx                # Session-aware landing page
+├── (marketing)/page.tsx                # Session-aware landing page + primary upload/removal workbench
 ├── (auth)/
 │   ├── layout.tsx                      # Auth layout (centered card)
 │   ├── register/page.tsx               # Register (email + invite code)
 │   ├── login/page.tsx                  # Login (email only)
 │   └── verify/page.tsx                 # Magic-link landing page; posts token to verify API
 ├── (dashboard)/
-│   ├── layout.tsx                      # Dashboard layout (sidebar, nav, auth guard)
-│   ├── dashboard/page.tsx              # Upload UI + quota display + local free history + compare/reveal preview
-│   ├── dashboard/admin/page.tsx        # Invite management page
-│   ├── history/page.tsx                # Paid-user history list
-│   └── billing/page.tsx                # Subscription management
+│   ├── layout.tsx                      # Dashboard layout (horizontal top nav + content stack, auth guard)
+│   ├── dashboard/page.tsx              # Account overview (quota, shortcuts, recent activity)
+│   ├── dashboard/admin/page.tsx        # Admin overview (invite controls + user-management entry)
+│   ├── dashboard/admin/users/page.tsx  # Admin user management table page
+│   ├── dashboard/history/page.tsx      # Paid-user history list
+│   └── dashboard/billing/page.tsx      # Subscription management
 ├── api/
 │   ├── auth/request-link/route.ts      # Magic link request (login + registration)
 │   ├── auth/verify-link/route.ts       # Magic link verification
@@ -69,19 +70,21 @@ app/
 │   ├── images/process/route.ts         # Background removal endpoint
 │   ├── history/route.ts                # History list (GET)
 │   ├── history/[itemId]/route.ts       # History delete (DELETE)
+│   ├── admin/users/route.ts            # Admin user list/search/filter
+│   ├── admin/users/[userId]/route.ts   # Admin user role/status/plan mutations
 │   ├── account/route.ts                # Account deletion (DELETE)
 │   └── webhooks/stripe/route.ts        # Stripe webhook receiver
 └── components/
     ├── error-states/                   # Shared error UI components
-    ├── uploader/                       # Upload entry modes (picker/drop/paste/url)
-    └── preview/                        # Compare + reveal animation components
+    ├── uploader/                       # Homepage workbench (picker/drop/paste/url + unified top display stage)
+    └── preview/                        # Processing + compare animation components
 
 middleware.ts                           # Auth middleware for protected route groups
 
 lib/
 ├── auth/session.ts                     # Session cookie management (JWT)
 ├── billing/
-│   ├── entitlements.ts                 # Plan entitlement checks
+│   ├── entitlements.ts                 # Plan entitlement checks (billing/manual/admin-forced rules)
 │   ├── stripe-sync.ts                  # Webhook → subscription upsert
 │   └── grace-period.ts                 # Downgrade grace logic
 ├── images/process-image.ts             # CF Images adapter
@@ -90,6 +93,8 @@ lib/
 │   └── url-ingest.ts                   # URL fetch/validation helpers
 ├── client/
 │   └── local-history.ts                # Browser-local history persistence for free users
+├── admin/
+│   └── user-management.ts              # User list/query/mutation orchestration for admin panel
 ├── quota/
 │   ├── check-quota.ts                  # Quota evaluation core
 │   └── free-daily-usage.ts             # Free-tier daily counter (UTC)
@@ -124,7 +129,12 @@ tests/
 - ~~Define retention period~~ → **Resolved**: 30-day grace after cancellation (see data-model.md, Subscription.grace_until).
 - Decide browser-local history retention policy (count/size cap + eviction).
 - Decide URL ingestion strategy (direct client fetch with fallback error handling vs proxy endpoint).
-- Specify compare/reveal interaction model (auto reveal duration + manual scrub behavior + reduced-motion fallback).
+- Specify unified display-stage interaction model (preview -> processing -> result in one container).
+- Specify shared display-stage sizing policy (positioned above controls, max 600x600, responsive scaling).
+- Specify homepage uploader auth-gating behavior for unauthenticated visitors.
+- Specify dashboard/admin layout IA shift from sidebar to horizontal top navigation.
+- Specify admin user-table columns/actions and safe mutation rules (self-demotion prevention, self-plan downgrade prevention).
+- Specify effective-plan precedence rules for billing webhook state vs manual admin assignment vs admin forced-pro.
 
 ## Phase 1 Design Deliverables
 
@@ -148,3 +158,10 @@ No constitution violations identified at planning time.
 - Added multi-source upload interaction requirements (picker/drop/clipboard/url).
 - Added free-tier browser-local history (client-side only) as a distinct UX layer from paid server history.
 - Added masked leftward reveal animation + manual compare scrub for processing results.
+- Changed interaction model so upload/removal workbench lives on homepage instead of dashboard-only.
+- Added pre-submit image preview requirement and immediate in-progress animation requirement.
+- Added admin user-management panel scope (user list/search/filter + role/status mutation + audit logging).
+- Consolidated preview/processing/result into one shared top display stage with max 600x600 bounds.
+- Switched dashboard/admin navigation to horizontal top menu with content stacked below.
+- Changed admin user management presentation to table-first layout.
+- Expanded admin mutations to include manual plan assignment and added admin forced-pro entitlement rule.

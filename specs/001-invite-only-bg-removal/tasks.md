@@ -47,7 +47,7 @@ description: "Task list for feature 001 implementation"
 
 - [ ] T019 [US1] Build root layout and shared UI shell in `/Users/rich/Projects/Tethys/app/layout.tsx`
 - [ ] T020 [US1] Build auth layout in `/Users/rich/Projects/Tethys/app/(auth)/layout.tsx`
-- [ ] T021 [US1] Build dashboard layout (sidebar, nav, auth guard) in `/Users/rich/Projects/Tethys/app/(dashboard)/layout.tsx`
+- [ ] T021 [US1] Build dashboard layout (horizontal top nav + content stack + auth guard) in `/Users/rich/Projects/Tethys/app/(dashboard)/layout.tsx`
 - [ ] T022 [US1] Implement request-link endpoint (login vs registration logic: invite code required only for new users) in `/Users/rich/Projects/Tethys/app/api/auth/request-link/route.ts`
 - [ ] T023 [US1] Implement verify-link endpoint in `/Users/rich/Projects/Tethys/app/api/auth/verify-link/route.ts`
 - [ ] T024 [US1] Implement invite creation endpoint (admin) in `/Users/rich/Projects/Tethys/app/api/invites/route.ts`
@@ -71,8 +71,8 @@ description: "Task list for feature 001 implementation"
 - [ ] T030 [US2] Implement processing endpoint with quota enforcement in `/Users/rich/Projects/Tethys/app/api/images/process/route.ts`
 - [ ] T031 [US2] Implement free quota counters (UTC-based daily rollover) in `/Users/rich/Projects/Tethys/lib/quota/free-daily-usage.ts`
 - [ ] T032 [US2] Ensure free flow skips persistent history writes in `/Users/rich/Projects/Tethys/lib/images/process-image.ts`
-- [ ] T033 [US2] Build dashboard upload UI and quota display in `/Users/rich/Projects/Tethys/app/(dashboard)/dashboard/page.tsx`
-- [ ] T034 [US2] Build marketing/landing page in `/Users/rich/Projects/Tethys/app/(marketing)/page.tsx`
+- [ ] T033 [US2] Build homepage upload/removal workbench shell and quota display in `/Users/rich/Projects/Tethys/app/(marketing)/page.tsx`
+- [ ] T034 [US2] Build dashboard overview page (non-primary upload surface) in `/Users/rich/Projects/Tethys/app/(dashboard)/dashboard/page.tsx`
 - [ ] T035 [US2] Add image processing integration tests in `/Users/rich/Projects/Tethys/tests/integration/images.free-quota.test.ts`
 - [ ] T036 [US2] Add quota boundary tests (10/11 behavior, UTC day rollover) in `/Users/rich/Projects/Tethys/tests/unit/quota.free-daily-usage.test.ts`
 
@@ -80,22 +80,29 @@ description: "Task list for feature 001 implementation"
 
 ---
 
-## Phase 4A: User Story 2A - Session-Aware Homepage and Uploader UX Refresh (Priority: P1)
+## Phase 4A: User Story 2A - Homepage-First Workbench and Unified Display Stage (Priority: P1)
 
-**Goal**: Fix homepage CTA behavior for logged-in users and deliver modern upload interactions (picker/drop/paste/url), free-tier local browser history, and compare/reveal transition animation.
+**Goal**: Fix homepage CTA behavior for logged-in users and deliver homepage-first upload interactions (picker/drop/paste/url), one top display stage for preview+processing+result, free-tier local browser history, and compare/reveal transition animation with constrained display bounds.
 
-**Independent Test**: Logged-in user opening `/` sees dashboard-first CTA; upload works via file, drop, clipboard paste, and URL; free-user local history survives refresh; reveal animation supports manual scrub.
+**Independent Test**: Logged-in user opening `/` sees dashboard-first CTA and full homepage workbench; upload works via file, drop, clipboard paste, and URL; one top display stage shows preview before submit, processing animation after submit, then final compare result; display stage never exceeds 600x600; free-user local history survives refresh.
 
 - [ ] T059 [US2A] Implement session-aware homepage CTA logic in `/Users/rich/Projects/Tethys/app/(marketing)/page.tsx`
 - [ ] T060 [US2A] Update shared header auth-action behavior in `/Users/rich/Projects/Tethys/app/layout.tsx` (authenticated users see dashboard/account actions instead of register-first prompts)
-- [ ] T061 [US2A] Refactor uploader entry interactions (file picker + drag-drop + clipboard image paste + URL input) in `/Users/rich/Projects/Tethys/app/(dashboard)/dashboard/page.tsx`
+- [ ] T061 [US2A] Refactor homepage uploader entry interactions (file picker + drag-drop + clipboard image paste + URL input) in `/Users/rich/Projects/Tethys/app/(marketing)/page.tsx`
 - [ ] T062 [US2A] Add image input normalization helpers for paste/drop/url in `/Users/rich/Projects/Tethys/lib/input/normalize-image-input.ts` and `/Users/rich/Projects/Tethys/lib/input/url-ingest.ts`
 - [ ] T063 [US2A] Implement free-user browser-local history persistence in `/Users/rich/Projects/Tethys/lib/client/local-history.ts`
-- [ ] T064 [US2A] Render free-user local history rail/card list in `/Users/rich/Projects/Tethys/app/(dashboard)/dashboard/page.tsx`
+- [ ] T064 [US2A] Render free-user local history rail/card list in `/Users/rich/Projects/Tethys/app/(marketing)/page.tsx`
 - [ ] T065 [US2A] Implement masked leftward reveal + manual compare scrub component in `/Users/rich/Projects/Tethys/app/components/preview/CompareReveal.tsx`
 - [ ] T066 [US2A] Add reduced-motion fallback behavior for reveal animation in `/Users/rich/Projects/Tethys/app/components/preview/CompareReveal.tsx`
 - [ ] T067 [US2A] Add integration tests for session-aware homepage CTA and multi-input upload flows in `/Users/rich/Projects/Tethys/tests/integration/ui.session-aware-upload.test.ts`
 - [ ] T068 [US2A] Add unit tests for local free-history persistence and eviction policy in `/Users/rich/Projects/Tethys/tests/unit/local-history.test.ts`
+- [ ] T069 [US2A] Implement pre-submit image preview state (all input modes) in unified top display stage in `/Users/rich/Projects/Tethys/app/(marketing)/page.tsx`
+- [ ] T070 [US2A] Implement immediate processing-state animation lifecycle (submit -> success/failure transition) in the same display stage in `/Users/rich/Projects/Tethys/app/components/preview/CompareReveal.tsx` and `/Users/rich/Projects/Tethys/app/(marketing)/page.tsx`
+- [ ] T071 [US2A] Add unauthenticated homepage submit-gating while preserving local preview in `/Users/rich/Projects/Tethys/app/(marketing)/page.tsx`
+- [ ] T072 [US2A] Add integration tests for pre-submit preview and in-progress animation timing in `/Users/rich/Projects/Tethys/tests/integration/ui.home-upload-animation.test.ts`
+- [ ] T077 [US2A] Remove separate preview/result cards and consolidate into one shared top display container in `/Users/rich/Projects/Tethys/app/(marketing)/page.tsx`
+- [ ] T078 [US2A] Enforce shared display max-width/max-height 600px with responsive scaling styles in `/Users/rich/Projects/Tethys/app/globals.css`
+- [ ] T079 [US2A] Add integration/visual tests for shared top display behavior and 600x600 bounds in `/Users/rich/Projects/Tethys/tests/integration/ui.home-display-bounds.test.ts`
 
 **Checkpoint**: Homepage/login-state behavior and upload UX reach production quality baseline.
 
@@ -121,9 +128,9 @@ description: "Task list for feature 001 implementation"
 
 ## Phase 6: User Story 4 - Billing and Admin Controls (Priority: P3)
 
-**Goal**: Keep entitlements synced from Stripe webhook events and finalize admin operations.
+**Goal**: Keep entitlements synced from Stripe webhook events and finalize admin operations, including table-based user management and manual plan assignment.
 
-**Independent Test**: Webhook events drive plan state transitions that immediately change entitlement checks.
+**Independent Test**: Webhook events drive plan state transitions that immediately change entitlement checks; admin can list/search/filter users in table format and update role/status/plan from user management panel with proper authorization, audit records, and admin forced-pro behavior.
 
 - [ ] T044 [US4] Implement Stripe webhook endpoint in `/Users/rich/Projects/Tethys/app/api/webhooks/stripe/route.ts`
 - [ ] T045 [US4] Implement subscription upsert logic in `/Users/rich/Projects/Tethys/lib/billing/stripe-sync.ts`
@@ -134,6 +141,13 @@ description: "Task list for feature 001 implementation"
 - [ ] T050 [US4] Add downgrade/grace period tests in `/Users/rich/Projects/Tethys/tests/integration/billing.downgrade-grace.test.ts`
 - [ ] T057 [US4] Add grace-mode history access tests (view allowed, download denied) in `/Users/rich/Projects/Tethys/tests/integration/history.grace-readonly.test.ts`
 - [ ] T058 [US4] Add account deletion SLA tests (request accepted, completion <= 30 days) in `/Users/rich/Projects/Tethys/tests/integration/account.deletion-sla.test.ts`
+- [ ] T073 [US4] Build admin user management table page (list/search/filter + row actions) in `/Users/rich/Projects/Tethys/app/(dashboard)/dashboard/admin/users/page.tsx`
+- [ ] T074 [US4] Implement admin user list/search/filter endpoint in `/Users/rich/Projects/Tethys/app/api/admin/users/route.ts`
+- [ ] T075 [US4] Implement admin user role/status/plan mutation endpoint in `/Users/rich/Projects/Tethys/app/api/admin/users/[userId]/route.ts`
+- [ ] T076 [US4] Add admin user management authorization and audit-log tests in `/Users/rich/Projects/Tethys/tests/integration/admin.users-management.test.ts`
+- [ ] T080 [US4] Implement manual plan assignment persistence and effective-plan resolution rules in `/Users/rich/Projects/Tethys/lib/store/store.ts` and `/Users/rich/Projects/Tethys/lib/billing/entitlements.ts`
+- [ ] T081 [US4] Enforce admin forced-pro entitlement and self-downgrade guard in admin APIs/UI in `/Users/rich/Projects/Tethys/app/api/admin/users/[userId]/route.ts` and `/Users/rich/Projects/Tethys/app/(dashboard)/dashboard/admin/users/page.tsx`
+- [ ] T082 [US4] Add integration tests for manual plan updates, webhook precedence, and admin forced-pro behavior in `/Users/rich/Projects/Tethys/tests/integration/admin.users-management.test.ts` and `/Users/rich/Projects/Tethys/tests/integration/billing.downgrade-grace.test.ts`
 
 **Checkpoint**: Billing and admin operations production-ready.
 
@@ -154,5 +168,5 @@ description: "Task list for feature 001 implementation"
 3. US1, US2, and US2A are all P1 and can proceed once foundational tasks are complete.
 4. US2A depends on baseline auth/session state (US1) and processing pipeline (US2).
 5. US3 depends on baseline image flow from US2 and entitlement logic from foundation.
-6. US4 depends on billing primitives and can overlap late US3 work.
+6. US4 depends on billing primitives and can overlap late US3 work; admin user-management tasks (T073-T076, T080-T082) additionally depend on US1 role/auth foundations.
 7. Phase 7 runs after all required stories are complete.

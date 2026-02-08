@@ -1,5 +1,6 @@
 export type Role = "user" | "admin";
 export type Plan = "free" | "pro";
+export type AccountStatus = "active" | "suspended";
 
 export type SubscriptionStatus = "active" | "trialing" | "past_due" | "canceled" | "incomplete";
 
@@ -87,4 +88,26 @@ export type AccountDeletionRequestRecord = {
   deadlineAt: string;
   status: "pending" | "processing" | "completed" | "failed";
   completedAt: string | null;
+};
+
+export type AdminUserListItem = {
+  id: string;
+  email: string;
+  role: Role;
+  accountStatus: AccountStatus;
+  plan: Plan;
+  subscriptionStatus: SubscriptionStatus;
+  todayUsageCount: number;
+  createdAt: string;
+  updatedAt: string;
+  deactivatedAt: string | null;
+};
+
+export type ListUsersForAdminInput = {
+  search?: string;
+  role?: Role;
+  plan?: Plan;
+  status?: AccountStatus;
+  limit: number;
+  cursor?: string | null;
 };

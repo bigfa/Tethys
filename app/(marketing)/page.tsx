@@ -1,12 +1,13 @@
 import Link from "next/link";
 
+import { HomeUploadWorkbench } from "@/app/components/uploader/HomeUploadWorkbench";
 import { getServerSessionState } from "@/lib/auth/server-session";
 
 export default async function MarketingPage() {
   const session = await getServerSessionState();
 
   return (
-    <main className="grid two">
+    <main className="stack" style={{ gap: "1rem" }}>
       <section className="card stack">
         <h1 style={{ fontFamily: "var(--font-heading)", margin: 0, fontSize: "2rem" }}>
           Remove Backgrounds in Seconds
@@ -39,12 +40,12 @@ export default async function MarketingPage() {
       <section className="card stack">
         {session.isAuthenticated ? (
           <>
-            <h2 style={{ margin: 0 }}>Welcome Back</h2>
+            <h2 style={{ margin: 0 }}>Workspace</h2>
             <p style={{ margin: 0 }}>
               <strong>Plan:</strong> {session.plan === "pro" ? "Pro" : "Free"}
             </p>
             <p className="muted" style={{ margin: 0 }}>
-              Continue from your dashboard with file, drag-drop, paste, or URL upload.
+              Upload and process directly on this page. Dashboard keeps account, billing, and admin tools.
             </p>
           </>
         ) : (
@@ -59,6 +60,8 @@ export default async function MarketingPage() {
           </>
         )}
       </section>
+
+      <HomeUploadWorkbench canProcess={session.isAuthenticated} />
     </main>
   );
 }

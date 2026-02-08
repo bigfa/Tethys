@@ -1,13 +1,16 @@
 import { logger } from "@/lib/observability/logger";
 import { generateInviteCode, generateOpaqueToken, hashValue } from "@/lib/security/tokens";
 import type {
+  AccountStatus,
   AccountDeletionRequestRecord,
+  AdminUserListItem,
   AssetHistoryRecord,
   AssetJobRecord,
   AssetJobStatus,
   AuthTokenRecord,
   DailyUsageRecord,
   InviteRecord,
+  ListUsersForAdminInput,
   Plan,
   Role,
   SubscriptionRecord,
@@ -46,6 +49,10 @@ function normalizeEmail(email: string) {
 
 function usageKey(userId: string, usageDate: string) {
   return `${userId}:${usageDate}`;
+}
+
+function currentUsageDate() {
+  return new Date().toISOString().slice(0, 10);
 }
 
 function getStore(): MemoryStore {
@@ -147,6 +154,98 @@ export function setUserRole(userId: string, role: Role): UserRecord | null {
   };
   store.usersById.set(user.id, updated);
   return updated;
+}
+
+export function setUserStatus(userId: string, status: AccountStatus): UserRecord | null {
+  const store = getStore();
+  const user = store.usersById.get(userId);
+  if (!user) {
+    return null;
+  }
+
+  const now = nowIso();
+  const updated: UserRecord = {
+    ...user,
+    deactivatedAt: status === "suspended" ? now : null,
+    updatedAt: now
+  };
+  store.usersById.set(user.id, updated);
+  return updated;
+}
+
+export function listUsersForAdmin(input: ListUsersForAdminInput): {
+  items: AdminUserListItem[];
+  nextCursor: string | null;
+} {
+  const store = getStore();
+  const normalizedSearch = input.search?.trim().toLowerCase() ?? "";
+  const usageDate = currentUsageDate();
+  const cappedLimit = Math.min(Math.max(input.limit, 1), 100);
+
+  const filtered = Array.from(store.usersById.values())
+    .filter((user) => {
+      if (normalizedSearch && !user.email.toLowerCase().includes(normalizedSearch)) {
+        return false;
+      }
+      if (input.role && user.role !== input.role) {
+        return false;
+      }
+      if (input.status === "active" && user.deactivatedAt) {
+        return false;
+      }
+      if (input.status === "suspended" && !user.deactivatedAt) {
+        return false;
+      }
+
+      const subscription = getSubscription(user.id);
+      const effectivePlan: Plan = user.role === "admin" ? "pro" : subscription.plan;
+      if (input.plan && effectivePlan !== input.plan) {
+        return false;
+      }
+
+      return true;
+    })
+    .sort((left, right) => {
+      const createdComparison = right.createdAt.localeCompare(left.createdAt);
+      if (createdComparison !== 0) {
+        return createdComparison;
+      }
+      return right.id.localeCompare(left.id);
+    })
+    .map((user) => {
+      const subscription = getSubscription(user.id);
+      const usage = store.dailyUsage.get(usageKey(user.id, usageDate));
+
+      return {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+        accountStatus: user.deactivatedAt ? "suspended" : "active",
+        plan: user.role === "admin" ? "pro" : subscription.plan,
+        subscriptionStatus: subscription.status,
+        todayUsageCount: usage?.successfulCount ?? 0,
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+        deactivatedAt: user.deactivatedAt
+      } satisfies AdminUserListItem;
+    });
+
+  let startIndex = 0;
+  if (input.cursor) {
+    const cursorIndex = filtered.findIndex((item) => `${item.createdAt}|${item.id}` === input.cursor);
+    if (cursorIndex >= 0) {
+      startIndex = cursorIndex + 1;
+    }
+  }
+
+  const page = filtered.slice(startIndex, startIndex + cappedLimit);
+  const hasMore = startIndex + cappedLimit < filtered.length;
+  const nextCursor = hasMore ? `${page[page.length - 1]?.createdAt}|${page[page.length - 1]?.id}` : null;
+
+  return {
+    items: page,
+    nextCursor
+  };
 }
 
 export function ensureAdminUser(email: string): UserRecord {

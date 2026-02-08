@@ -1,4 +1,4 @@
-import { getSubscription } from "@/lib/store/store";
+import { getSubscription, getUserById } from "@/lib/store/store";
 
 export type Entitlement = {
   plan: "free" | "pro";
@@ -8,7 +8,16 @@ export type Entitlement = {
 };
 
 export async function resolveEntitlement(userId: string): Promise<Entitlement> {
-  const subscription = await getSubscription(userId);
+  const [user, subscription] = await Promise.all([getUserById(userId), getSubscription(userId)]);
+
+  if (user?.role === "admin") {
+    return {
+      plan: "pro",
+      canAccessHistory: true,
+      canDownloadHistory: true,
+      isGraceMode: false
+    };
+  }
 
   if (subscription.plan === "pro" && (subscription.status === "active" || subscription.status === "trialing")) {
     return {

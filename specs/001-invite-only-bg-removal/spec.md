@@ -40,21 +40,23 @@ A logged-in free user can upload images and remove backgrounds, limited to 10 su
 
 ---
 
-### User Story 2A - Session-Aware Homepage and High-Quality Upload Experience (Priority: P1)
+### User Story 2A - Homepage-First Workbench with Unified Preview/Result Stage (Priority: P1)
 
-A user should see the correct homepage actions based on login state, and upload interactions must support file picker, drag-drop, clipboard paste, and image URL paste with modern visual feedback.
+A user should see the correct homepage actions based on login state, and the homepage itself must contain the primary upload/removal workbench. Upload interactions must support file picker, drag-drop, clipboard paste, and image URL paste with modern visual feedback.
 
-**Why this priority**: Current conversion and usability are blocked by incorrect homepage CTAs and limited upload interaction patterns.
+**Why this priority**: Current conversion and usability are blocked by incorrect homepage CTAs, split preview/result panels, and requiring users to leave the homepage before they can process images.
 
-**Independent Test**: Verify logged-in users landing on `/` see "Go to Dashboard" (not login/register-only actions). Verify upload from file, drag-drop, clipboard image, and image URL all reach successful processing. Verify free-user local browser history survives page refresh.
+**Independent Test**: Verify logged-in users landing on `/` see dashboard-oriented actions and can process directly from homepage. Verify upload from file, drag-drop, clipboard image, and image URL all use one top display stage for pre-submit preview, in-progress animation, and final result compare. Verify free-user local browser history survives page refresh.
 
 **Acceptance Scenarios**:
 
-1. **Given** an authenticated session, **When** user opens `/`, **Then** primary CTA routes to dashboard and does not present first-time signup as the default action.
-2. **Given** an unauthenticated visitor, **When** user opens `/`, **Then** page shows registration/login actions and onboarding messaging.
-3. **Given** user provides an image via file picker, drag-drop area, clipboard paste, or URL input, **When** input is valid, **Then** uploader normalizes input and starts processing.
-4. **Given** a free-user processing result, **When** processing succeeds, **Then** result is recorded in browser-local history (client-side only) and is not written to paid-history backend tables.
-5. **Given** original and background-removed outputs are available, **When** result panel appears, **Then** UI plays a leftward mask reveal transition and allows manual compare scrubbing.
+1. **Given** an authenticated session, **When** user opens `/`, **Then** primary CTA routes to dashboard and homepage displays the full upload/removal workbench.
+2. **Given** an unauthenticated visitor, **When** user opens `/`, **Then** page shows registration/login actions and the upload/removal workbench with gated submit behavior that prompts authentication.
+3. **Given** user provides an image via file picker, drag-drop area, clipboard paste, or URL input, **When** input is valid and before submit, **Then** UI renders immediate original-image preview in a single shared display stage placed above input controls.
+4. **Given** a valid previewed image, **When** user starts background removal, **Then** the same shared display stage enters processing state immediately and plays automatic leftward-mask animation so progress is visible before final output arrives.
+5. **Given** original and background-removed outputs are available, **When** processing succeeds, **Then** the same shared display stage transitions to final compare mode with manual scrubbing and without creating a separate result panel.
+6. **Given** any valid image dimension or viewport, **When** the shared display stage renders, **Then** its width and height are each capped at 600 px while preserving aspect ratio and responsive fit on smaller screens.
+7. **Given** a free-user processing result, **When** processing succeeds, **Then** result is recorded in browser-local history (client-side only) and is not written to paid-history backend tables.
 
 ---
 
@@ -76,16 +78,19 @@ A paid user can process unlimited images (fair-use) and view/download/delete his
 
 ### User Story 4 - Billing and Admin Controls (Priority: P3)
 
-Admin can issue/revoke invite codes, and subscription status is synchronized from payment webhooks.
+Admin can issue/revoke invite codes, manage users in a table-based admin panel, set user plan manually, and keep subscription state synchronized from payment webhooks.
 
 **Why this priority**: Operational control and reliable billing state are necessary for production operations.
 
-**Independent Test**: Create/revoke invite codes as admin and simulate payment webhook transitions (active, canceled, past_due) to verify entitlement updates.
+**Independent Test**: Create/revoke invite codes as admin, update a target user's role/status/plan from user-management table, and simulate payment webhook transitions (active, canceled, past_due) to verify entitlement updates and admin forced-pro entitlement.
 
 **Acceptance Scenarios**:
 
 1. **Given** an admin user, **When** they create an invite code with expiry and max uses, **Then** the code becomes available immediately for registration.
 2. **Given** a verified billing webhook event, **When** subscription status changes, **Then** entitlement (free vs paid) updates within one minute.
+3. **Given** an admin user, **When** they open user management panel, **Then** users are shown in a table with searchable/filterable columns for email, role, plan, status, and recent usage.
+4. **Given** an admin user edits another user's role, account status, or plan, **When** change is saved, **Then** new permissions/entitlements apply on next auth check and an audit event is recorded.
+5. **Given** an admin account, **When** entitlement is resolved, **Then** account is treated as paid (`pro`) by default and self-downgrade to free is blocked in admin tools.
 
 ### Edge Cases
 
@@ -102,6 +107,11 @@ Admin can issue/revoke invite codes, and subscription status is synchronized fro
 - Pasted image URL is unreachable, non-image, blocked by CORS, or exceeds file-size constraints after fetch.
 - Local browser history exceeds retention cap and should evict oldest records safely.
 - User has `prefers-reduced-motion` enabled; reveal animation must fall back to non-animated compare view.
+- User starts processing, then quickly switches input image; UI should cancel old animation state and re-bind to the latest request only.
+- Homepage workbench is opened in unauthenticated state; user preview can remain local but processing must not start until auth is valid.
+- Very wide/tall images should fit into the shared display stage without exceeding 600 px width or height.
+- Manual admin plan assignment and Stripe webhook updates can conflict; effective-plan precedence must be deterministic.
+- Admin should be prevented from changing their own effective plan from pro to free in admin tools.
 
 ## Requirements *(mandatory)*
 
@@ -143,6 +153,20 @@ Admin can issue/revoke invite codes, and subscription status is synchronized fro
 - **FR-034**: Result preview MUST provide a leftward background-removal reveal transition using original image + masked output overlay.
 - **FR-035**: Result preview MUST provide user-controlled compare scrubbing (drag/slider) after or during reveal transition.
 - **FR-036**: UI animation flow MUST respect reduced-motion accessibility settings and provide an immediate static compare fallback.
+- **FR-037**: Homepage (`/`) MUST contain the primary upload/removal workbench so users can start image intake directly from landing.
+- **FR-038**: Uploader MUST render a pre-submit original-image preview immediately after valid input selection (file/drop/paste/url), before any processing API request is sent.
+- **FR-039**: Upon process submission, UI MUST start an automatic "processing" animation immediately (target <= 200 ms from submit) and continue until success/failure terminal state.
+- **FR-040**: Processing animation MUST transition to final compare output on success and to explicit error state on failure, without leaving stale in-progress overlays.
+- **FR-041**: System MUST provide an admin-only user management panel with paginated list/search/filter by email, role, plan, and account status.
+- **FR-042**: Admin MUST be able to update a user's role (`user`/`admin`) and account status (`active`/`suspended`) from the user management panel.
+- **FR-043**: Every admin-initiated user-management mutation (role/status/plan) MUST generate a structured audit log entry including actor, target user, previous value, new value, and timestamp.
+- **FR-044**: Upload UX MUST use one shared display stage for preview-before-submit, processing animation, and final compare result (no separate preview/result containers).
+- **FR-045**: Shared display stage MUST be positioned above upload controls on homepage.
+- **FR-046**: Shared display stage MUST cap rendered width and height at 600 px each while preserving aspect ratio and responsive fit on smaller screens.
+- **FR-047**: Dashboard/admin information architecture MUST use horizontal top navigation with content stacked below to maximize content area.
+- **FR-048**: Admin user-management UI MUST use table layout (rows/columns) rather than card layout.
+- **FR-049**: Admin MUST be able to manually set user plan (`free`/`pro`) from the user-management panel.
+- **FR-050**: Admin accounts MUST always resolve to pro-tier entitlement for usage and history access; admin self-downgrade to free MUST be blocked in admin tooling.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -155,6 +179,8 @@ Admin can issue/revoke invite codes, and subscription status is synchronized fro
 - **AssetJob**: Image processing job state and output metadata.
 - **AssetHistoryItem**: Paid-only persisted file metadata and object keys for retrieval and deletion.
 - **LocalHistoryItem**: Client-only history record for free users stored in browser persistence (not synchronized to backend).
+- **UserAdminActionLog**: Immutable audit record for admin user-management actions (role/status/plan updates).
+- **PlanEntitlementRule**: Effective-plan resolution policy combining billing state, manual admin plan assignment, and admin forced-pro override.
 - **AccountDeletionRequest**: User-initiated erasure request with processing state and deadline tracking.
 - **ErasureJob**: Background job record that executes irreversible data deletion across metadata and objects.
 
@@ -172,3 +198,10 @@ Admin can issue/revoke invite codes, and subscription status is synchronized fro
 - **SC-008**: 95% of valid uploads from each input mode (file, drag-drop, clipboard paste, URL paste) complete successfully in usability testing.
 - **SC-009**: 100% of authenticated homepage visits show dashboard-oriented primary CTA in regression tests.
 - **SC-010**: Free-user browser-local history persists across page refresh for at least the latest 20 successful jobs.
+- **SC-011**: 95% of valid selected images render pre-submit preview in under 500 ms on baseline desktop/mobile devices.
+- **SC-012**: 95% of process submissions display in-progress animation within 200 ms and keep visual state active until terminal result.
+- **SC-013**: 100% of non-admin access attempts to admin user-management pages/endpoints are denied in authorization tests.
+- **SC-014**: 95% of admin user-list queries (with filters) return first page in under 2 seconds for datasets up to 10k users.
+- **SC-015**: 100% of tested homepage upload flows use one shared top display stage for preview, processing, and final compare (no duplicate preview/result panels).
+- **SC-016**: 100% of visual regression tests confirm shared display stage never exceeds 600 px width or height at supported breakpoints.
+- **SC-017**: 100% of admin accounts resolve to `pro` entitlement in automated authorization/entitlement tests.

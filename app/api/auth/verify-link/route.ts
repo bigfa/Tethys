@@ -64,7 +64,7 @@ export async function POST(request: Request) {
   }
 
   const subscription = await getSubscription(user.id);
-  const plan = subscription.plan === "pro" ? "pro" : "free";
+  const plan = user.role === "admin" || subscription.plan === "pro" ? "pro" : "free";
 
   const sessionToken = await createSessionToken(
     {

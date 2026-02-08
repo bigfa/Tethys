@@ -37,6 +37,7 @@ export const config = {
     "/api/images/:path*",
     "/api/history/:path*",
     "/api/invites/:path*",
+    "/api/admin/:path*",
     "/api/account/:path*"
   ]
 };
