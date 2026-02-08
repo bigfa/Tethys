@@ -1,6 +1,10 @@
 import Link from "next/link";
 
-export default function MarketingPage() {
+import { getServerSessionState } from "@/lib/auth/server-session";
+
+export default async function MarketingPage() {
+  const session = await getServerSessionState();
+
   return (
     <main className="grid two">
       <section className="card stack">
@@ -11,22 +15,49 @@ export default function MarketingPage() {
           Invite-only access, magic-link login, free 10 images/day, and paid history retention.
         </p>
         <div className="row">
-          <Link href="/register">
-            <button className="primary">Join with Invite</button>
-          </Link>
-          <Link href="/login">
-            <button className="secondary">Login</button>
-          </Link>
+          {session.isAuthenticated ? (
+            <>
+              <Link href="/dashboard">
+                <button className="primary">Go to Dashboard</button>
+              </Link>
+              <Link href="/dashboard/history">
+                <button className="secondary">View History</button>
+              </Link>
+            </>
+          ) : (
+            <>
+              <Link href="/register">
+                <button className="primary">Join with Invite</button>
+              </Link>
+              <Link href="/login">
+                <button className="secondary">Login</button>
+              </Link>
+            </>
+          )}
         </div>
       </section>
       <section className="card stack">
-        <h2 style={{ margin: 0 }}>Plans</h2>
-        <p style={{ margin: 0 }}>
-          <strong>Free:</strong> 10/day, no history
-        </p>
-        <p style={{ margin: 0 }}>
-          <strong>Pro:</strong> unlimited processing (fair-use), history saved
-        </p>
+        {session.isAuthenticated ? (
+          <>
+            <h2 style={{ margin: 0 }}>Welcome Back</h2>
+            <p style={{ margin: 0 }}>
+              <strong>Plan:</strong> {session.plan === "pro" ? "Pro" : "Free"}
+            </p>
+            <p className="muted" style={{ margin: 0 }}>
+              Continue from your dashboard with file, drag-drop, paste, or URL upload.
+            </p>
+          </>
+        ) : (
+          <>
+            <h2 style={{ margin: 0 }}>Plans</h2>
+            <p style={{ margin: 0 }}>
+              <strong>Free:</strong> 10/day, no server-side history
+            </p>
+            <p style={{ margin: 0 }}>
+              <strong>Pro:</strong> unlimited processing (fair-use), history saved
+            </p>
+          </>
+        )}
       </section>
     </main>
   );

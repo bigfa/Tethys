@@ -5,18 +5,19 @@
 
 ## Summary
 
-Build a Next.js web app deployed on Cloudflare with invite-only email magic-link auth, free-tier image background removal (10/day, no history), and paid-tier unlimited processing with saved history.
+Build a Next.js web app deployed on Cloudflare with invite-only email magic-link auth, free-tier image background removal (10/day, no server-side history), and paid-tier unlimited processing with saved history, plus a UX refresh that includes session-aware homepage CTAs, multi-source upload inputs (file/drop/paste/url), client-local free history, and compare/reveal transition animation.
 
 ## Technical Context
 
 **Language/Version**: TypeScript 5.x, Node.js 20, Next.js App Router 15.x  
 **Primary Dependencies**: `next`, `react`, `zod`, `drizzle-orm`, `jose`, `stripe`, `resend`, Cloudflare bindings (`@cloudflare/next-on-pages`)  
+**Browser APIs**: Clipboard API, Drag and Drop API, localStorage (or IndexedDB fallback), `prefers-reduced-motion` media query  
 **Storage**: Cloudflare D1 (relational metadata), Cloudflare R2 (paid history files), Cloudflare Images transforms  
 **Testing**: Vitest (unit), Playwright (E2E), API integration tests for auth/quota/billing flows  
 **Target Platform**: Cloudflare Workers/Pages runtime for Next.js deployment  
 **Project Type**: Web application (single Next.js repo with server routes)  
 **Performance Goals**: p95 processing latency < 20s for <=10 MB images; auth roundtrip < 2m including email click  
-**Constraints**: Daily quota correctness for free tier; secure token handling; bounded cost under abuse  
+**Constraints**: Daily quota correctness for free tier; secure token handling; bounded cost under abuse; robust URL-ingestion handling for CORS/reachability failures; reduced-motion accessible animation fallbacks  
 **Scale/Scope**: Initial production target 10k-100k image jobs/month
 
 ## Constitution Check
@@ -49,7 +50,7 @@ specs/001-invite-only-bg-removal/
 ```text
 app/
 ├── layout.tsx                          # Root layout (html, body, fonts)
-├── (marketing)/page.tsx                # Landing page
+├── (marketing)/page.tsx                # Session-aware landing page
 ├── (auth)/
 │   ├── layout.tsx                      # Auth layout (centered card)
 │   ├── register/page.tsx               # Register (email + invite code)
@@ -57,7 +58,8 @@ app/
 │   └── verify/page.tsx                 # Magic-link landing page; posts token to verify API
 ├── (dashboard)/
 │   ├── layout.tsx                      # Dashboard layout (sidebar, nav, auth guard)
-│   ├── dashboard/page.tsx              # Upload UI + quota display
+│   ├── dashboard/page.tsx              # Upload UI + quota display + local free history + compare/reveal preview
+│   ├── dashboard/admin/page.tsx        # Invite management page
 │   ├── history/page.tsx                # Paid-user history list
 │   └── billing/page.tsx                # Subscription management
 ├── api/
@@ -70,7 +72,9 @@ app/
 │   ├── account/route.ts                # Account deletion (DELETE)
 │   └── webhooks/stripe/route.ts        # Stripe webhook receiver
 └── components/
-    └── error-states/                   # Shared error UI components
+    ├── error-states/                   # Shared error UI components
+    ├── uploader/                       # Upload entry modes (picker/drop/paste/url)
+    └── preview/                        # Compare + reveal animation components
 
 middleware.ts                           # Auth middleware for protected route groups
 
@@ -81,6 +85,11 @@ lib/
 │   ├── stripe-sync.ts                  # Webhook → subscription upsert
 │   └── grace-period.ts                 # Downgrade grace logic
 ├── images/process-image.ts             # CF Images adapter
+├── input/
+│   ├── normalize-image-input.ts        # Convert paste/drop/url sources into File-like payload
+│   └── url-ingest.ts                   # URL fetch/validation helpers
+├── client/
+│   └── local-history.ts                # Browser-local history persistence for free users
 ├── quota/
 │   ├── check-quota.ts                  # Quota evaluation core
 │   └── free-daily-usage.ts             # Free-tier daily counter (UTC)
@@ -113,6 +122,9 @@ tests/
 - Validate Cloudflare Images transform path and error-handling semantics.
 - ~~Define paid-plan fair-use guardrails~~ → **Resolved**: soft thresholds (60/hr, 500/day) trigger queueing/deprioritization, not hard denials for non-abusive traffic (see research.md Q1).
 - ~~Define retention period~~ → **Resolved**: 30-day grace after cancellation (see data-model.md, Subscription.grace_until).
+- Decide browser-local history retention policy (count/size cap + eviction).
+- Decide URL ingestion strategy (direct client fetch with fallback error handling vs proxy endpoint).
+- Specify compare/reveal interaction model (auto reveal duration + manual scrub behavior + reduced-motion fallback).
 
 ## Phase 1 Design Deliverables
 
@@ -132,3 +144,7 @@ No constitution violations identified at planning time.
 - Added `/auth/verify` landing page pattern to bridge email-click GET flow to POST token verification API.
 - Added auth middleware, layout components, admin seed script, CI/CD workflow to task list.
 - Added downgrade grace period logic and account deletion requirement.
+- Added session-aware homepage behavior for authenticated vs unauthenticated users.
+- Added multi-source upload interaction requirements (picker/drop/clipboard/url).
+- Added free-tier browser-local history (client-side only) as a distinct UX layer from paid server history.
+- Added masked leftward reveal animation + manual compare scrub for processing results.

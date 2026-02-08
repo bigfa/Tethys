@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Noto_Sans_SC, Space_Grotesk } from "next/font/google";
 
+import { getServerSessionState } from "@/lib/auth/server-session";
+
 import "./globals.css";
 
 const fontHeading = Space_Grotesk({
@@ -19,7 +21,9 @@ export const metadata: Metadata = {
   description: "Invite-only background removal SaaS"
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const session = await getServerSessionState();
+
   return (
     <html lang="en">
       <body className={`${fontHeading.variable} ${fontBody.variable}`}>
@@ -36,13 +40,24 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 Tethys
               </Link>
               <div className="row">
-                <Link href="/login" className="muted">
-                  Login
-                </Link>
-                <Link href="/register" className="muted">
-                  Register
-                </Link>
-                <Link href="/dashboard">Dashboard</Link>
+                {session.isAuthenticated ? (
+                  <>
+                    <span className="muted" style={{ fontSize: "0.92rem" }}>
+                      {session.email}
+                    </span>
+                    <Link href="/dashboard">Dashboard</Link>
+                    {session.role === "admin" ? <Link href="/dashboard/admin">Admin</Link> : null}
+                  </>
+                ) : (
+                  <>
+                    <Link href="/login" className="muted">
+                      Login
+                    </Link>
+                    <Link href="/register" className="muted">
+                      Register
+                    </Link>
+                  </>
+                )}
               </div>
             </div>
           </main>

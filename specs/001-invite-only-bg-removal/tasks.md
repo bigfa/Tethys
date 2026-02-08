@@ -80,6 +80,27 @@ description: "Task list for feature 001 implementation"
 
 ---
 
+## Phase 4A: User Story 2A - Session-Aware Homepage and Uploader UX Refresh (Priority: P1)
+
+**Goal**: Fix homepage CTA behavior for logged-in users and deliver modern upload interactions (picker/drop/paste/url), free-tier local browser history, and compare/reveal transition animation.
+
+**Independent Test**: Logged-in user opening `/` sees dashboard-first CTA; upload works via file, drop, clipboard paste, and URL; free-user local history survives refresh; reveal animation supports manual scrub.
+
+- [ ] T059 [US2A] Implement session-aware homepage CTA logic in `/Users/rich/Projects/Tethys/app/(marketing)/page.tsx`
+- [ ] T060 [US2A] Update shared header auth-action behavior in `/Users/rich/Projects/Tethys/app/layout.tsx` (authenticated users see dashboard/account actions instead of register-first prompts)
+- [ ] T061 [US2A] Refactor uploader entry interactions (file picker + drag-drop + clipboard image paste + URL input) in `/Users/rich/Projects/Tethys/app/(dashboard)/dashboard/page.tsx`
+- [ ] T062 [US2A] Add image input normalization helpers for paste/drop/url in `/Users/rich/Projects/Tethys/lib/input/normalize-image-input.ts` and `/Users/rich/Projects/Tethys/lib/input/url-ingest.ts`
+- [ ] T063 [US2A] Implement free-user browser-local history persistence in `/Users/rich/Projects/Tethys/lib/client/local-history.ts`
+- [ ] T064 [US2A] Render free-user local history rail/card list in `/Users/rich/Projects/Tethys/app/(dashboard)/dashboard/page.tsx`
+- [ ] T065 [US2A] Implement masked leftward reveal + manual compare scrub component in `/Users/rich/Projects/Tethys/app/components/preview/CompareReveal.tsx`
+- [ ] T066 [US2A] Add reduced-motion fallback behavior for reveal animation in `/Users/rich/Projects/Tethys/app/components/preview/CompareReveal.tsx`
+- [ ] T067 [US2A] Add integration tests for session-aware homepage CTA and multi-input upload flows in `/Users/rich/Projects/Tethys/tests/integration/ui.session-aware-upload.test.ts`
+- [ ] T068 [US2A] Add unit tests for local free-history persistence and eviction policy in `/Users/rich/Projects/Tethys/tests/unit/local-history.test.ts`
+
+**Checkpoint**: Homepage/login-state behavior and upload UX reach production quality baseline.
+
+---
+
 ## Phase 5: User Story 3 - Paid Plan Unlimited Processing and History (Priority: P2)
 
 **Goal**: Paid users process without daily cap and retain history items.
@@ -130,7 +151,8 @@ description: "Task list for feature 001 implementation"
 
 1. Phase 1 must complete before Phase 2.
 2. Phase 2 blocks all user stories.
-3. US1 and US2 are both P1 and can proceed once foundational tasks are complete.
-4. US3 depends on baseline image flow from US2 and entitlement logic from foundation.
-5. US4 depends on billing primitives and can overlap late US3 work.
-6. Phase 7 runs after all required stories are complete.
+3. US1, US2, and US2A are all P1 and can proceed once foundational tasks are complete.
+4. US2A depends on baseline auth/session state (US1) and processing pipeline (US2).
+5. US3 depends on baseline image flow from US2 and entitlement logic from foundation.
+6. US4 depends on billing primitives and can overlap late US3 work.
+7. Phase 7 runs after all required stories are complete.

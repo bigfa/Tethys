@@ -40,6 +40,24 @@ A logged-in free user can upload images and remove backgrounds, limited to 10 su
 
 ---
 
+### User Story 2A - Session-Aware Homepage and High-Quality Upload Experience (Priority: P1)
+
+A user should see the correct homepage actions based on login state, and upload interactions must support file picker, drag-drop, clipboard paste, and image URL paste with modern visual feedback.
+
+**Why this priority**: Current conversion and usability are blocked by incorrect homepage CTAs and limited upload interaction patterns.
+
+**Independent Test**: Verify logged-in users landing on `/` see "Go to Dashboard" (not login/register-only actions). Verify upload from file, drag-drop, clipboard image, and image URL all reach successful processing. Verify free-user local browser history survives page refresh.
+
+**Acceptance Scenarios**:
+
+1. **Given** an authenticated session, **When** user opens `/`, **Then** primary CTA routes to dashboard and does not present first-time signup as the default action.
+2. **Given** an unauthenticated visitor, **When** user opens `/`, **Then** page shows registration/login actions and onboarding messaging.
+3. **Given** user provides an image via file picker, drag-drop area, clipboard paste, or URL input, **When** input is valid, **Then** uploader normalizes input and starts processing.
+4. **Given** a free-user processing result, **When** processing succeeds, **Then** result is recorded in browser-local history (client-side only) and is not written to paid-history backend tables.
+5. **Given** original and background-removed outputs are available, **When** result panel appears, **Then** UI plays a leftward mask reveal transition and allows manual compare scrubbing.
+
+---
+
 ### User Story 3 - Paid Plan Unlimited Processing and History (Priority: P2)
 
 A paid user can process unlimited images (fair-use) and view/download/delete historical files.
@@ -80,6 +98,10 @@ Admin can issue/revoke invite codes, and subscription status is synchronized fro
 - History object exists in metadata but R2 object missing (partial failure recovery).
 - Paid user downgrades to free mid-session: history becomes read-only, new processing uses free quota.
 - Account deletion requested while async jobs are still processing.
+- Clipboard contains non-image payload (text/html only) and should not trigger upload.
+- Pasted image URL is unreachable, non-image, blocked by CORS, or exceeds file-size constraints after fetch.
+- Local browser history exceeds retention cap and should evict oldest records safely.
+- User has `prefers-reduced-motion` enabled; reveal animation must fall back to non-animated compare view.
 
 ## Requirements *(mandatory)*
 
@@ -113,6 +135,14 @@ Admin can issue/revoke invite codes, and subscription status is synchronized fro
 - **FR-026**: When a paid user's subscription becomes inactive, system MUST retain their history for a configurable grace period (default 30 days) before marking it for cleanup. During grace, history is read-only (viewable but not downloadable).
 - **FR-027**: System MUST allow authenticated users to request deletion of their account and all associated data within 30 days (data erasure).
 - **FR-028**: Authentication responses for login and registration MUST be indistinguishable to prevent email enumeration attacks.
+- **FR-029**: Homepage MUST render session-aware primary actions: authenticated users get dashboard-first CTA; unauthenticated users get login/register onboarding actions.
+- **FR-030**: Upload experience MUST support four input modes: file picker, drag-drop, clipboard image paste, and image URL paste.
+- **FR-031**: URL-based upload MUST validate remote content type/size and return actionable errors for invalid or inaccessible URLs.
+- **FR-032**: Free-plan users MUST have browser-local processing history (client-side persistence only) that survives refresh and MUST NOT create server-side paid history records.
+- **FR-033**: Browser-local free history MUST include at minimum timestamp, thumbnail/preview reference, output reference, and quota snapshot at processing time.
+- **FR-034**: Result preview MUST provide a leftward background-removal reveal transition using original image + masked output overlay.
+- **FR-035**: Result preview MUST provide user-controlled compare scrubbing (drag/slider) after or during reveal transition.
+- **FR-036**: UI animation flow MUST respect reduced-motion accessibility settings and provide an immediate static compare fallback.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -124,6 +154,7 @@ Admin can issue/revoke invite codes, and subscription status is synchronized fro
 - **DailyUsage**: Per-user per-day successful processing counter for free-plan enforcement.
 - **AssetJob**: Image processing job state and output metadata.
 - **AssetHistoryItem**: Paid-only persisted file metadata and object keys for retrieval and deletion.
+- **LocalHistoryItem**: Client-only history record for free users stored in browser persistence (not synchronized to backend).
 - **AccountDeletionRequest**: User-initiated erasure request with processing state and deadline tracking.
 - **ErasureJob**: Background job record that executes irreversible data deletion across metadata and objects.
 
@@ -138,3 +169,6 @@ Admin can issue/revoke invite codes, and subscription status is synchronized fro
 - **SC-005**: Subscription webhook changes are reflected in entitlement checks within 60 seconds.
 - **SC-006**: At least 90% of first-time users can upload and download one processed image without support intervention.
 - **SC-007**: 95% of returning-user login flows (email-only magic link) complete within 60 seconds from submit to authenticated session.
+- **SC-008**: 95% of valid uploads from each input mode (file, drag-drop, clipboard paste, URL paste) complete successfully in usability testing.
+- **SC-009**: 100% of authenticated homepage visits show dashboard-oriented primary CTA in regression tests.
+- **SC-010**: Free-user browser-local history persists across page refresh for at least the latest 20 successful jobs.
