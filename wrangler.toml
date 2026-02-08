@@ -16,14 +16,13 @@ bucket_name = "tethys-assets"
 binding = "IMAGE_PROCESSOR"
 service = "tethys-image-processor"
 
-# Optional queue producer bindings (enable when queues are created):
-# [[queues.producers]]
-# binding = "PROCESSING_QUEUE"
-# queue = "tethys-processing"
-#
-# [[queues.producers]]
-# binding = "EMAIL_QUEUE"
-# queue = "tethys-email"
+[[queues.producers]]
+binding = "PROCESSING_QUEUE"
+queue = "tethys-processing"
+
+[[queues.producers]]
+binding = "EMAIL_QUEUE"
+queue = "tethys-email"
 
 [vars]
 PAID_BURST_SOFT_THRESHOLD_PER_HOUR = "60"

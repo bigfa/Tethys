@@ -16,14 +16,12 @@ bucket_name = "tethys-assets"
 binding = "IMAGE_PROCESSOR"
 service = "tethys-image-processor"
 
-# Add queue consumers in your Cloudflare environment before deploying this worker.
-# Example:
-# [[queues.consumers]]
-# queue = "tethys-processing"
-# max_batch_size = 1
-# max_batch_timeout = 5
-#
-# [[queues.consumers]]
-# queue = "tethys-email"
-# max_batch_size = 10
-# max_batch_timeout = 5
+[[queues.consumers]]
+queue = "tethys-processing"
+max_batch_size = 1
+max_batch_timeout = 5
+
+[[queues.consumers]]
+queue = "tethys-email"
+max_batch_size = 10
+max_batch_timeout = 5
