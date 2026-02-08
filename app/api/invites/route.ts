@@ -1,3 +1,5 @@
+export const runtime = "edge";
+
 import { z } from "zod";
 
 import { getCurrentSessionUser } from "@/lib/auth/current-user";

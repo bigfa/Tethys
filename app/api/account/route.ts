@@ -1,3 +1,5 @@
+export const runtime = "edge";
+
 import { clearSessionCookie } from "@/lib/auth/session";
 import { getCurrentSessionUser } from "@/lib/auth/current-user";
 import { errorResponse, jsonResponse } from "@/lib/http";

@@ -1,3 +1,5 @@
+export const runtime = "edge";
+
 import { z } from "zod";
 
 import { getEnv } from "@/lib/env";
@@ -51,7 +53,7 @@ export async function POST(request: Request) {
     logger.info("magic_link_issued_existing_user", { email, ip });
     logger.info("magic_link_dev_url", {
       email,
-      url: `${getEnv().APP_BASE_URL}/auth/verify?token=${token}`
+      url: `${getEnv().APP_BASE_URL}/verify?token=${token}`
     });
 
     return jsonResponse({ message: GENERIC_MESSAGE });
@@ -68,7 +70,7 @@ export async function POST(request: Request) {
       logger.info("magic_link_issued_new_user", { email, ip, inviteId: invite.id });
       logger.info("magic_link_dev_url", {
         email,
-        url: `${getEnv().APP_BASE_URL}/auth/verify?token=${token}`
+        url: `${getEnv().APP_BASE_URL}/verify?token=${token}`
       });
     }
   }

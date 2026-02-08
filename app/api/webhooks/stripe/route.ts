@@ -1,3 +1,5 @@
+export const runtime = "edge";
+
 import Stripe from "stripe";
 
 import { getEnv } from "@/lib/env";

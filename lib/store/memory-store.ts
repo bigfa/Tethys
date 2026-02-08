@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import { logger } from "@/lib/observability/logger";
 import { generateInviteCode, generateOpaqueToken, hashValue } from "@/lib/security/tokens";
 import type {
@@ -92,7 +90,7 @@ export function createUser(email: string, role: Role = "user"): UserRecord {
 
   const timestamp = nowIso();
   const user: UserRecord = {
-    id: randomUUID(),
+    id: crypto.randomUUID(),
     email: normalized,
     role,
     createdAt: timestamp,
@@ -104,7 +102,7 @@ export function createUser(email: string, role: Role = "user"): UserRecord {
   store.userIdByEmail.set(user.email, user.id);
 
   const subscription: SubscriptionRecord = {
-    id: randomUUID(),
+    id: crypto.randomUUID(),
     userId: user.id,
     provider: "stripe",
     providerCustomerId: null,
@@ -160,12 +158,12 @@ export function ensureAdminUser(email: string): UserRecord {
   return createUser(email, "admin");
 }
 
-export function createInvite(createdByUserId: string, maxUses: number, expiresAt: string | null) {
+export async function createInvite(createdByUserId: string, maxUses: number, expiresAt: string | null) {
   const store = getStore();
   const rawCode = generateInviteCode();
   const record: InviteRecord = {
-    id: randomUUID(),
-    codeHash: hashValue(rawCode),
+    id: crypto.randomUUID(),
+    codeHash: await hashValue(rawCode),
     createdByUserId,
     maxUses,
     usedCount: 0,
@@ -196,9 +194,9 @@ export function revokeInvite(inviteId: string): boolean {
   return true;
 }
 
-export function validateInvite(rawCode: string): InviteRecord | null {
+export async function validateInvite(rawCode: string): Promise<InviteRecord | null> {
   const store = getStore();
-  const hashed = hashValue(rawCode);
+  const hashed = await hashValue(rawCode);
   const now = Date.now();
 
   for (const invite of store.invites.values()) {
@@ -243,17 +241,17 @@ export function consumeInvite(inviteId: string): boolean {
   return true;
 }
 
-export function issueMagicLinkToken(
+export async function issueMagicLinkToken(
   email: string,
   expiryMinutes: number,
   inviteId: string | null = null
-): string {
+): Promise<string> {
   const store = getStore();
   const rawToken = generateOpaqueToken();
   const tokenRecord: AuthTokenRecord = {
-    id: randomUUID(),
+    id: crypto.randomUUID(),
     email: normalizeEmail(email),
-    tokenHash: hashValue(rawToken),
+    tokenHash: await hashValue(rawToken),
     inviteId,
     purpose: "login_magic_link",
     expiresAt: new Date(Date.now() + expiryMinutes * 60_000).toISOString(),
@@ -265,9 +263,11 @@ export function issueMagicLinkToken(
   return rawToken;
 }
 
-export function consumeMagicLinkToken(rawToken: string): { email: string; inviteId: string | null } | null {
+export async function consumeMagicLinkToken(
+  rawToken: string
+): Promise<{ email: string; inviteId: string | null } | null> {
   const store = getStore();
-  const hashed = hashValue(rawToken);
+  const hashed = await hashValue(rawToken);
   const now = Date.now();
 
   for (const [id, token] of store.authTokens.entries()) {
@@ -305,7 +305,7 @@ export function getSubscription(userId: string): SubscriptionRecord {
   }
 
   const fallback: SubscriptionRecord = {
-    id: randomUUID(),
+    id: crypto.randomUUID(),
     userId,
     provider: "stripe",
     providerCustomerId: null,
@@ -358,7 +358,7 @@ export function getDailyUsage(userId: string, usageDate: string): DailyUsageReco
   }
 
   const record: DailyUsageRecord = {
-    id: randomUUID(),
+    id: crypto.randomUUID(),
     userId,
     usageDate,
     successfulCount: 0,
@@ -389,7 +389,7 @@ export function createJob(input: {
 }): AssetJobRecord {
   const store = getStore();
   const job: AssetJobRecord = {
-    id: randomUUID(),
+    id: crypto.randomUUID(),
     userId: input.userId,
     status: input.status ?? "queued",
     inputMime: input.inputMime,
@@ -431,7 +431,7 @@ export function addHistoryItem(input: {
 }): AssetHistoryRecord {
   const store = getStore();
   const item: AssetHistoryRecord = {
-    id: randomUUID(),
+    id: crypto.randomUUID(),
     userId: input.userId,
     jobId: input.jobId,
     originalKey: input.originalKey,
@@ -493,7 +493,7 @@ export function requestAccountDeletion(userId: string): AccountDeletionRequestRe
   }
 
   const request: AccountDeletionRequestRecord = {
-    id: randomUUID(),
+    id: crypto.randomUUID(),
     userId,
     requestedAt: new Date(now).toISOString(),
     deadlineAt: deadline,

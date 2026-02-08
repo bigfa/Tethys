@@ -1,3 +1,5 @@
+export const runtime = "edge";
+
 import { getCurrentSessionUser } from "@/lib/auth/current-user";
 import { resolveEntitlement } from "@/lib/billing/entitlements";
 import { errorResponse, jsonResponse } from "@/lib/http";

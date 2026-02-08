@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import { getCloudflareEnvBindings } from "@/lib/cloudflare";
 import { logger } from "@/lib/observability/logger";
 import { generateInviteCode, generateOpaqueToken, hashValue } from "@/lib/security/tokens";
@@ -278,7 +276,7 @@ export async function createUser(email: string, role: Role = "user"): Promise<Us
   }
 
   const now = nowIso();
-  const id = randomUUID();
+  const id = crypto.randomUUID();
 
   await run(
     `INSERT INTO users (id, email, role, email_verified_at, deactivated_at, created_at, updated_at)
@@ -286,7 +284,7 @@ export async function createUser(email: string, role: Role = "user"): Promise<Us
     [id, normalized, role, now, now]
   );
 
-  const subscriptionId = randomUUID();
+  const subscriptionId = crypto.randomUUID();
   await run(
     `INSERT INTO subscriptions (
       id, user_id, provider, provider_customer_id, provider_subscription_id,
@@ -336,9 +334,9 @@ export async function createInvite(
   expiresAt: string | null
 ): Promise<{ invite: InviteRecord; rawCode: string }> {
   const rawCode = generateInviteCode();
-  const codeHash = hashValue(rawCode);
+  const codeHash = await hashValue(rawCode);
   const now = nowIso();
-  const id = randomUUID();
+  const id = crypto.randomUUID();
 
   const db = getDb();
   if (!db) {
@@ -389,7 +387,7 @@ export async function validateInvite(rawCode: string): Promise<InviteRecord | nu
     return memory.validateInvite(rawCode);
   }
 
-  const codeHash = hashValue(rawCode);
+  const codeHash = await hashValue(rawCode);
   const now = nowIso();
 
   const row = await first<InviteRow>(
@@ -437,13 +435,14 @@ export async function issueMagicLinkToken(
   }
 
   const rawToken = generateOpaqueToken();
+  const tokenHash = await hashValue(rawToken);
   const now = nowIso();
   const expiresAt = new Date(Date.now() + expiryMinutes * 60_000).toISOString();
 
   await run(
     `INSERT INTO auth_tokens (id, email, token_hash, invite_id, purpose, expires_at, used_at, created_at)
      VALUES (?, ?, ?, ?, 'login_magic_link', ?, NULL, ?)`,
-    [randomUUID(), normalized, hashValue(rawToken), inviteId, expiresAt, now]
+    [crypto.randomUUID(), normalized, tokenHash, inviteId, expiresAt, now]
   );
 
   return rawToken;
@@ -457,7 +456,7 @@ export async function consumeMagicLinkToken(
     return memory.consumeMagicLinkToken(rawToken);
   }
 
-  const tokenHash = hashValue(rawToken);
+  const tokenHash = await hashValue(rawToken);
   const now = nowIso();
   const row = await first<{
     id: string;
@@ -509,7 +508,7 @@ export async function getSubscription(userId: string): Promise<SubscriptionRecor
 
   const now = nowIso();
   const fallback: SubscriptionRecord = {
-    id: randomUUID(),
+    id: crypto.randomUUID(),
     userId,
     provider: "stripe",
     providerCustomerId: null,
@@ -611,7 +610,7 @@ export async function getDailyUsage(userId: string, usageDate: string): Promise<
   }
 
   const record: DailyUsageRecord = {
-    id: randomUUID(),
+    id: crypto.randomUUID(),
     userId,
     usageDate,
     successfulCount: 0,
@@ -640,7 +639,7 @@ export async function incrementDailyUsage(userId: string, usageDate: string): Pr
      VALUES (?, ?, ?, 1, ?)
      ON CONFLICT(user_id, usage_date)
      DO UPDATE SET successful_count = successful_count + 1, updated_at = excluded.updated_at`,
-    [randomUUID(), userId, usageDate, now]
+    [crypto.randomUUID(), userId, usageDate, now]
   );
 
   return getDailyUsage(userId, usageDate);
@@ -658,7 +657,7 @@ export async function createJob(input: {
   }
 
   const record: AssetJobRecord = {
-    id: randomUUID(),
+    id: crypto.randomUUID(),
     userId: input.userId,
     status: input.status ?? "queued",
     inputMime: input.inputMime,
@@ -756,7 +755,7 @@ export async function addHistoryItem(input: {
   }
 
   const record: AssetHistoryRecord = {
-    id: randomUUID(),
+    id: crypto.randomUUID(),
     userId: input.userId,
     jobId: input.jobId,
     originalKey: input.originalKey,
@@ -875,7 +874,7 @@ export async function requestAccountDeletion(userId: string): Promise<AccountDel
   const deadlineAt = new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString();
 
   const record: AccountDeletionRequestRecord = {
-    id: randomUUID(),
+    id: crypto.randomUUID(),
     userId,
     requestedAt,
     deadlineAt,

@@ -1,3 +1,5 @@
+export const runtime = "edge";
+
 import { z } from "zod";
 
 import { createSessionToken, withSessionCookie } from "@/lib/auth/session";
