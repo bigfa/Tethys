@@ -21,6 +21,8 @@ export const metadata: Metadata = {
   description: "Invite-only background removal SaaS"
 };
 
+export const runtime = "edge";
+
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const session = await getServerSessionState();
 
