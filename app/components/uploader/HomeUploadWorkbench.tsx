@@ -12,6 +12,7 @@ import {
   readLocalHistory,
   type LocalHistoryItem
 } from "@/lib/client/local-history";
+import { shouldPersistLocalHistoryEntry } from "@/lib/client/local-history-policy";
 import {
   fileFromClipboardEvent,
   fileFromDataTransfer,
@@ -19,6 +20,7 @@ import {
   toDataUrl,
   type UploadInputSource
 } from "@/lib/input/normalize-image-input";
+import { shouldAttemptUrlPreview } from "@/lib/input/url-preview-policy";
 import { normalizeImageUrlInput } from "@/lib/input/url-ingest";
 
 type ProcessResult = {
@@ -41,6 +43,16 @@ type ProcessPayload = {
   source: UploadInputSource;
   compareOriginalSrc: string;
   historyPreviewSrc: string;
+};
+
+type StageSnapshot = {
+  selectedFile: File | null;
+  selectedSource: UploadInputSource | null;
+  selectedPreviewSrc: string | null;
+  selectedFileName: string | null;
+  compareOriginalSrc: string | null;
+  compareOutputSrc: string | null;
+  result: ProcessResult | null;
 };
 
 const JOB_POLL_INTERVAL_MS = 900;
@@ -82,6 +94,8 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
   const requestEpochRef = useRef(0);
   const urlRequestEpochRef = useRef(0);
   const lastLoadedUrlRef = useRef<string | null>(null);
+  const lastAttemptedUrlRef = useRef<string | null>(null);
+  const urlToastIdRef = useRef(0);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedSource, setSelectedSource] = useState<UploadInputSource | null>(null);
@@ -96,6 +110,10 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
   const [compareOutputSrc, setCompareOutputSrc] = useState<string | null>(null);
   const [localHistory, setLocalHistory] = useState<LocalHistoryItem[]>([]);
   const [message, setMessage] = useState<string | null>(null);
+  const [urlErrorToast, setUrlErrorToast] = useState<{
+    id: number;
+    message: string;
+  } | null>(null);
   const [processing, setProcessing] = useState(false);
 
   const normalizedUrl = useMemo(() => normalizeImageUrlInput(urlInput), [urlInput]);
@@ -120,6 +138,24 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
     setProcessing(false);
   }, []);
 
+  const showUrlErrorToast = useCallback((nextMessage: string) => {
+    urlToastIdRef.current += 1;
+    setUrlErrorToast({
+      id: urlToastIdRef.current,
+      message: nextMessage
+    });
+  }, []);
+
+  const restoreStage = useCallback((snapshot: StageSnapshot) => {
+    setSelectedFile(snapshot.selectedFile);
+    setSelectedSource(snapshot.selectedSource);
+    setSelectedPreviewSrc(snapshot.selectedPreviewSrc);
+    setSelectedFileName(snapshot.selectedFileName);
+    setCompareOriginalSrc(snapshot.compareOriginalSrc);
+    setCompareOutputSrc(snapshot.compareOutputSrc);
+    setResult(snapshot.result);
+  }, []);
+
   const setSelectionFromFile = useCallback(
     (file: File, source: UploadInputSource) => {
       if (!isSupportedImageFile(file)) {
@@ -139,6 +175,9 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
       setCompareOriginalSrc(previewUrl);
       setCompareOutputSrc(null);
       setResult(null);
+      lastLoadedUrlRef.current = null;
+      lastAttemptedUrlRef.current = null;
+      setUrlErrorToast(null);
       setMessage(`Image ready from ${sourceLabel(source)}.`);
       return true;
     },
@@ -173,8 +212,19 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
         return;
       }
 
+      const snapshot: StageSnapshot = {
+        selectedFile,
+        selectedSource,
+        selectedPreviewSrc,
+        selectedFileName,
+        compareOriginalSrc,
+        compareOutputSrc,
+        result
+      };
+
       const requestEpoch = urlRequestEpochRef.current + 1;
       urlRequestEpochRef.current = requestEpoch;
+      lastAttemptedUrlRef.current = normalized;
 
       cancelInFlight();
       setUrlLoading(true);
@@ -198,7 +248,9 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
           }
 
           if (requestEpoch === urlRequestEpochRef.current) {
-            setMessage(failureMessage);
+            restoreStage(snapshot);
+            showUrlErrorToast(failureMessage);
+            setMessage(null);
           }
           return;
         }
@@ -212,9 +264,12 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
         setSelectedSource("url");
         setUrlInput(normalized);
         lastLoadedUrlRef.current = normalized;
+        setUrlErrorToast(null);
       } catch {
         if (requestEpoch === urlRequestEpochRef.current) {
-          setMessage("Could not download image from URL.");
+          restoreStage(snapshot);
+          showUrlErrorToast("Could not download image from URL.");
+          setMessage(null);
         }
       } finally {
         if (requestEpoch === urlRequestEpochRef.current) {
@@ -222,7 +277,19 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
         }
       }
     },
-    [cancelInFlight, selectedFile, selectedSource, setSelectionFromBlob]
+    [
+      cancelInFlight,
+      compareOriginalSrc,
+      compareOutputSrc,
+      restoreStage,
+      result,
+      selectedFile,
+      selectedFileName,
+      selectedPreviewSrc,
+      selectedSource,
+      setSelectionFromBlob,
+      showUrlErrorToast
+    ]
   );
 
   useEffect(() => {
@@ -258,20 +325,28 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
 
   useEffect(() => {
     if (!normalizedUrl) {
+      if (!urlInput.trim()) {
+        lastAttemptedUrlRef.current = null;
+      }
       if (urlInput.trim().length > 0 && selectedSource === "url" && !urlLoading) {
+        lastAttemptedUrlRef.current = null;
         setMessage("Paste a valid HTTP/HTTPS image URL.");
       }
       return;
     }
 
-    if (normalizedUrl === lastLoadedUrlRef.current) {
+    if (
+      !shouldAttemptUrlPreview({
+        normalizedUrl,
+        lastLoadedUrl: lastLoadedUrlRef.current,
+        lastAttemptedUrl: lastAttemptedUrlRef.current
+      })
+    ) {
       return;
     }
 
     const timer = window.setTimeout(() => {
-      loadUrlPreview(normalizedUrl).catch(() => {
-        setMessage("Could not download image from URL.");
-      });
+      loadUrlPreview(normalizedUrl).catch(() => undefined);
     }, 300);
 
     return () => window.clearTimeout(timer);
@@ -416,9 +491,10 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
       setCompareOutputSrc(processed.downloadUrl ?? null);
 
       if (
-        processed.downloadUrl &&
-        processed.quota &&
-        processed.quota.remaining >= 0 &&
+        shouldPersistLocalHistoryEntry({
+          downloadUrl: processed.downloadUrl,
+          quota: processed.quota
+        }) &&
         (source === "file" || source === "drop" || source === "paste" || source === "url")
       ) {
         const nextHistory = appendLocalHistory({
@@ -427,9 +503,9 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
           createdAt: new Date().toISOString(),
           source,
           previewDataUrl: historyPreviewSrc,
-          outputDataUrl: processed.downloadUrl,
-          quotaUsed: processed.quota.used,
-          quotaRemaining: processed.quota.remaining
+          outputDataUrl: processed.downloadUrl ?? "",
+          quotaUsed: processed.quota?.used ?? 0,
+          quotaRemaining: processed.quota?.remaining ?? 0
         });
         setLocalHistory(nextHistory);
       }
@@ -458,6 +534,7 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
 
     setUrlInput("");
     lastLoadedUrlRef.current = null;
+    lastAttemptedUrlRef.current = null;
   }
 
   function onDrop(event: React.DragEvent<HTMLDivElement>) {
@@ -472,6 +549,7 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
     setSelectionFromFile(candidate, "drop");
     setUrlInput("");
     lastLoadedUrlRef.current = null;
+    lastAttemptedUrlRef.current = null;
   }
 
   function onStageActivate() {
@@ -528,6 +606,8 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
     setCompareOutputSrc(null);
     setResult(null);
     lastLoadedUrlRef.current = null;
+    lastAttemptedUrlRef.current = null;
+    setUrlErrorToast(null);
     setMessage("Selection cleared.");
   }
 
@@ -539,6 +619,19 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
           One stage for preview, processing animation, and final compare. Click stage, drag-drop, paste
           image, or paste URL.
         </p>
+        {urlErrorToast ? (
+          <div className="toast toast--error" role="alert" aria-live="assertive">
+            <span>{urlErrorToast.message}</span>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setUrlErrorToast(null)}
+              aria-label="Dismiss URL error"
+            >
+              Dismiss
+            </button>
+          </div>
+        ) : null}
 
         <input
           ref={fileInputRef}
@@ -687,7 +780,8 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
           </button>
         </div>
         <p className="muted" style={{ margin: 0 }}>
-          Free-tier records are stored only in your browser and capped to the latest {LOCAL_HISTORY_MAX_ITEMS} items.
+          Authenticated-session records are stored only in your browser and capped to the latest{" "}
+          {LOCAL_HISTORY_MAX_ITEMS} items.
         </p>
 
         <div className="history-strip">

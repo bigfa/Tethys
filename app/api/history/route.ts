@@ -35,8 +35,9 @@ export async function GET(request: Request) {
     items: result.items.map((item) => ({
       id: item.id,
       jobId: item.jobId,
-      originalUrl: item.originalKey,
-      outputUrl: entitlement.canDownloadHistory ? `/api/history/${item.id}/download` : null,
+      originalUrl: `/api/history/${item.id}/original`,
+      outputUrl: entitlement.canDownloadHistory ? `/api/history/${item.id}/output` : null,
+      downloadUrl: entitlement.canDownloadHistory ? `/api/history/${item.id}/download` : null,
       downloadAllowed: entitlement.canDownloadHistory,
       createdAt: item.createdAt
     })),

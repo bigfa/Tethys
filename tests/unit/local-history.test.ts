@@ -84,4 +84,18 @@ describe("local history persistence", () => {
     clearLocalHistory(storage);
     expect(readLocalHistory(storage)).toEqual([]);
   });
+
+  it("migrates legacy storage key to the current key", () => {
+    const storage = new MemoryStorage();
+    const legacyKey = "tethys_local_free_history_v1";
+    const currentKey = "tethys_local_history_v1";
+    storage.setItem(legacyKey, JSON.stringify([sampleHistoryItem("job-legacy")]));
+
+    const history = readLocalHistory(storage);
+
+    expect(history).toHaveLength(1);
+    expect(history[0].id).toBe("job-legacy");
+    expect(storage.getItem(currentKey)).toBeTruthy();
+    expect(storage.getItem(legacyKey)).toBeNull();
+  });
 });

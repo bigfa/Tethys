@@ -1,6 +1,7 @@
 import type { UploadInputSource } from "@/lib/input/normalize-image-input";
 
-const STORAGE_KEY = "tethys_local_free_history_v1";
+const STORAGE_KEY = "tethys_local_history_v1";
+const LEGACY_STORAGE_KEYS = ["tethys_local_free_history_v1"];
 const DEFAULT_MAX_ITEMS = 20;
 
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -78,13 +79,47 @@ function parseStoredHistory(serialized: string | null): LocalHistoryItem[] {
   }
 }
 
+function migrateLegacyHistory(storage: StorageLike): LocalHistoryItem[] {
+  for (const legacyKey of LEGACY_STORAGE_KEYS) {
+    const raw = storage.getItem(legacyKey);
+    if (!raw) {
+      continue;
+    }
+
+    const parsed = parseStoredHistory(raw);
+
+    if (parsed.length) {
+      try {
+        storage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+      } catch {
+        // noop
+      }
+    }
+
+    try {
+      storage.removeItem(legacyKey);
+    } catch {
+      // noop
+    }
+
+    return parsed;
+  }
+
+  return [];
+}
+
 export function readLocalHistory(storage?: StorageLike): LocalHistoryItem[] {
   const adapter = getStorage(storage);
   if (!adapter) {
     return [];
   }
 
-  return parseStoredHistory(adapter.getItem(STORAGE_KEY));
+  const current = adapter.getItem(STORAGE_KEY);
+  if (current !== null) {
+    return parseStoredHistory(current);
+  }
+
+  return migrateLegacyHistory(adapter);
 }
 
 function writeWithEviction(
@@ -138,6 +173,14 @@ export function clearLocalHistory(storage?: StorageLike): void {
     adapter.removeItem(STORAGE_KEY);
   } catch {
     // noop
+  }
+
+  for (const legacyKey of LEGACY_STORAGE_KEYS) {
+    try {
+      adapter.removeItem(legacyKey);
+    } catch {
+      // noop
+    }
   }
 }
 

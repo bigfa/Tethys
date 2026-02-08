@@ -67,9 +67,9 @@ export async function storeHistoryObjects(input: StoreHistoryObjectsInput): Prom
   };
 }
 
-export async function readHistoryOutput(outputKey: string): Promise<{ bytes: Uint8Array; contentType: string } | null> {
-  if (outputKey.startsWith("data:")) {
-    const match = outputKey.match(/^data:([^;]+);base64,(.*)$/);
+async function readHistoryObject(objectKey: string): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+  if (objectKey.startsWith("data:")) {
+    const match = objectKey.match(/^data:([^;]+);base64,(.*)$/);
     if (!match) {
       return null;
     }
@@ -85,7 +85,7 @@ export async function readHistoryOutput(outputKey: string): Promise<{ bytes: Uin
     return null;
   }
 
-  const object = await env.HISTORY.get(outputKey);
+  const object = await env.HISTORY.get(objectKey);
   if (!object) {
     return null;
   }
@@ -94,6 +94,18 @@ export async function readHistoryOutput(outputKey: string): Promise<{ bytes: Uin
     bytes: new Uint8Array(await object.arrayBuffer()),
     contentType: object.httpMetadata?.contentType ?? "application/octet-stream"
   };
+}
+
+export async function readHistoryOutput(
+  outputKey: string
+): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+  return readHistoryObject(outputKey);
+}
+
+export async function readHistoryOriginal(
+  originalKey: string
+): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+  return readHistoryObject(originalKey);
 }
 
 export async function removeHistoryObjects(input: {
