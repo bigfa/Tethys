@@ -16,9 +16,10 @@ describe("free quota", () => {
 
   it("blocks the 11th successful request for free users", async () => {
     const user = await createUser("free-user@example.com");
+    const usageDate = getUtcUsageDate();
 
     for (let i = 0; i < 10; i += 1) {
-      await consumeFreeUsage(user.id, "2026-02-08");
+      await consumeFreeUsage(user.id, usageDate);
     }
 
     const decision = await evaluateQuota(user.id);

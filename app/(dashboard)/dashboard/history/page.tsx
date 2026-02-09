@@ -82,7 +82,7 @@ export default function HistoryPage() {
               </figure>
             ) : (
               <div className="history-thumb history-thumb--placeholder">
-                <span className="muted">Output unavailable in grace mode</span>
+                <span className="muted">Resubscribe to view output</span>
               </div>
             )}
           </div>

@@ -2,6 +2,26 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.1.1] - 2026-02-09
+
+### Fixed
+
+- History API contract alignment:
+  - `HistoryItem` schema now explicitly requires `originalUrl`, `outputUrl`, and `downloadUrl`.
+- History asset route refactor:
+  - extracted shared auth/item-lookup/read/response helper for:
+    - `GET /api/history/[itemId]/original`
+    - `GET /api/history/[itemId]/output`
+    - `GET /api/history/[itemId]/download`
+  - removed redundant `Uint8Array.from(...)` copies in response path.
+- Local history policy cleanup:
+  - removed unused `quota` input from `shouldPersistLocalHistoryEntry`.
+  - removed empty-string fallback for `outputDataUrl` to avoid invalid `<img src="">` behavior.
+- UI polish:
+  - toast error colors now use CSS custom properties (`--toast-error-*`).
+  - dashboard history thumbnails switched to `object-fit: contain`.
+  - grace placeholder text changed to user-facing wording: `Resubscribe to view output`.
+
 ## [0.1.0] - 2026-02-08
 
 ### Added

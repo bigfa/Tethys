@@ -4,24 +4,20 @@ import { shouldPersistLocalHistoryEntry } from "@/lib/client/local-history-polic
 import { shouldAttemptUrlPreview } from "@/lib/input/url-preview-policy";
 
 describe("UI local-history and URL error policies", () => {
-  it("persists local history for pro-style unlimited quota responses", () => {
-    const persist = shouldPersistLocalHistoryEntry({
-      downloadUrl: "data:image/png;base64,abc",
-      quota: {
-        used: 42,
-        remaining: -1
-      }
-    });
-
-    expect(persist).toBe(true);
-  });
-
-  it("persists local history when download URL exists even if quota payload is missing", () => {
+  it("persists local history when download URL is present", () => {
     const persist = shouldPersistLocalHistoryEntry({
       downloadUrl: "data:image/png;base64,abc"
     });
 
     expect(persist).toBe(true);
+  });
+
+  it("does not persist local history when download URL is missing", () => {
+    const persist = shouldPersistLocalHistoryEntry({
+      downloadUrl: undefined
+    });
+
+    expect(persist).toBe(false);
   });
 
   it("does not auto-retry the same URL after one attempted proxy fetch", () => {

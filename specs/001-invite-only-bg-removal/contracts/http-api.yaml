@@ -61,7 +61,7 @@ components:
 
     HistoryItem:
       type: object
-      required: [id, jobId, createdAt, downloadAllowed]
+      required: [id, jobId, originalUrl, outputUrl, downloadUrl, createdAt, downloadAllowed]
       properties:
         id:
           type: string

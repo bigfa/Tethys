@@ -43,8 +43,9 @@ Tethys provides a fast background removal workflow with role-based access and pl
 
 ### History
 
-- Free users: no server-side history; local browser history only.
-- Pro users: original/output assets persisted to R2 and listed in dashboard history.
+- All authenticated users: local browser history for recent processing context.
+- Free users: no server-side history persistence.
+- Pro users: original/output assets persisted to R2 and listed in dashboard history (with original/output thumbnails).
 
 ## Architecture
 

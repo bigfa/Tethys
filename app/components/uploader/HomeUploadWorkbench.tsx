@@ -492,9 +492,9 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
 
       if (
         shouldPersistLocalHistoryEntry({
-          downloadUrl: processed.downloadUrl,
-          quota: processed.quota
+          downloadUrl: processed.downloadUrl
         }) &&
+        processed.downloadUrl &&
         (source === "file" || source === "drop" || source === "paste" || source === "url")
       ) {
         const nextHistory = appendLocalHistory({
@@ -503,7 +503,7 @@ export function HomeUploadWorkbench({ canProcess }: HomeUploadWorkbenchProps) {
           createdAt: new Date().toISOString(),
           source,
           previewDataUrl: historyPreviewSrc,
-          outputDataUrl: processed.downloadUrl ?? "",
+          outputDataUrl: processed.downloadUrl,
           quotaUsed: processed.quota?.used ?? 0,
           quotaRemaining: processed.quota?.remaining ?? 0
         });

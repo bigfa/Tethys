@@ -2,6 +2,23 @@
 
 本文件记录项目的重要变更。
 
+## [0.1.1] - 2026-02-09
+
+### 修复
+
+- 历史 API 合同对齐：
+  - `HistoryItem` schema 显式要求返回 `originalUrl`、`outputUrl`、`downloadUrl`。
+- 历史资源路由重构：
+  - 抽取了 `GET /api/history/[itemId]/original|output|download` 共用的鉴权/查找/读取/响应逻辑。
+  - 移除了响应路径里多余的 `Uint8Array.from(...)` 内存拷贝。
+- 本地历史策略清理：
+  - `shouldPersistLocalHistoryEntry` 去掉未使用的 `quota` 参数。
+  - 去掉 `outputDataUrl` 的空字符串回退，避免出现无效 `<img src=\"\">` 请求。
+- UI 细节优化：
+  - 错误 toast 颜色改为 CSS 变量（`--toast-error-*`）。
+  - Dashboard 历史缩略图改为 `object-fit: contain`，避免裁切主体。
+  - 历史输出不可用文案改为用户导向的 `Resubscribe to view output`。
+
 ## [0.1.0] - 2026-02-08
 
 ### 新增
