@@ -146,6 +146,12 @@ Image processing and outbound email delivery must be executed through queues so 
 - Pro user completes processing but local history write is skipped because `quota.remaining` is `-1` (unlimited sentinel) and code gates on `remaining >= 0`.
 - URL proxy download fails on first attempt; client must show one-time error toast and must not silently re-attempt the download.
 - Dashboard history page renders while user is in grace mode; original thumbnails should still display but output download URLs must be null/omitted.
+- History API returns `downloadUrl` field not declared in OpenAPI schema; client codegen or validation misses the field.
+- History original/output route handlers copy `Uint8Array` buffer unnecessarily via `Uint8Array.from()` before constructing response, doubling memory for large images.
+- Toast error component uses hardcoded hex colours (`#f2b8b5`, `#fff3f3`, `#8f1f1f`) that break under dark mode or custom themes.
+- Dashboard history thumbnails use `object-fit: cover`, cropping edges of background-removed outputs where edge detail (hair, fine objects) is most important.
+- Grace-period placeholder displays "Output unavailable in grace mode" — "grace mode" is internal jargon not meaningful to end users.
+- Local history writes `outputDataUrl: ""` as fallback when `downloadUrl` is absent; empty-string `src` triggers a browser request to the current page URL.
 - User drags compare split line outside the stage bounds; pointer capture must clamp calculated position to 0–100% range.
 - User begins dragging split line while reveal animation is still sweeping; animation must cancel immediately and yield to manual drag position.
 - User pastes a URL that responds with a 3xx redirect to a different content type (e.g., HTML login page); proxy must reject based on final response content type.
@@ -236,6 +242,14 @@ Image processing and outbound email delivery must be executed through queues so 
 - **FR-080**: Local history MUST write entries for all authenticated users regardless of plan tier after successful processing. The `quota.remaining` value MUST NOT gate local history writes (pro users return `remaining = -1` which is a valid unlimited-quota sentinel, not a reason to skip history).
 - **FR-081**: Dashboard history page for pro users MUST render image thumbnails (original and output) for each history item, using `originalUrl` and `outputUrl` from the API response as `<img>` sources. When `downloadAllowed = false` (grace mode), the output thumbnail MUST be omitted or replaced with a placeholder per FR-026 read-only semantics.
 - **FR-082**: URL proxy download failure (timeout, non-image content, unreachable host, oversized response) MUST display a single dismissible toast notification with the error reason and MUST NOT automatically retry. The stage MUST revert to its previous state (empty or prior image).
+- **FR-083**: History list API response MUST include three distinct URL fields per item: `originalUrl` (thumbnail of original, always present), `outputUrl` (thumbnail of output, null during grace), and `downloadUrl` (attachment download, null during grace). The `downloadUrl` field MUST be declared in the OpenAPI `HistoryItem` schema.
+- **FR-084**: Local history persistence gate (`shouldPersistLocalHistoryEntry`) MUST depend only on the presence of a valid `downloadUrl`. The `quota` object MUST NOT be accepted as a parameter if it is not used in the decision — avoid dead input fields in policy functions.
+- **FR-085**: History original/output serving endpoints MUST NOT create redundant copies of byte buffers already held as `Uint8Array`; response construction MUST use the existing buffer reference directly.
+- **FR-086**: All UI colour tokens (including toast/error states) MUST use CSS custom properties, not hardcoded hex values, to ensure theme adaptability (dark mode, high-contrast).
+- **FR-087**: Dashboard history thumbnails MUST use `object-fit: contain` (not `cover`) to preserve full image content — especially important for background-removed outputs where edge detail matters.
+- **FR-088**: User-facing placeholder text MUST NOT expose internal terminology ("grace mode"). Grace-period placeholder for unavailable output thumbnails SHOULD read "Resubscribe to view output" or equivalent user-oriented language.
+- **FR-089**: Local history `outputDataUrl` field MUST NOT fall back to empty string `""` when `downloadUrl` is absent; callers MUST assert non-null after the persistence guard or use an explicit sentinel that will not trigger a browser request.
+- **FR-090**: History original/output serving routes that share identical auth → item-lookup → R2-read → respond logic SHOULD extract the common flow into a shared helper to eliminate near-duplicate route files.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -292,3 +306,5 @@ Image processing and outbound email delivery must be executed through queues so 
 - **SC-030**: 100% of post-processing flows write to local history regardless of user plan tier (free or pro) in integration tests.
 - **SC-031**: 100% of dashboard history page renders show image thumbnails for each history item with non-null `outputUrl` in visual regression tests (pro users, non-grace mode).
 - **SC-032**: 100% of URL proxy failure scenarios display exactly one error toast and trigger zero automatic retry attempts in integration tests.
+- **SC-033**: 100% of history list API responses match the OpenAPI `HistoryItem` schema including `originalUrl`, `outputUrl`, and `downloadUrl` fields in contract tests.
+- **SC-034**: 100% of dashboard history thumbnail renders use `object-fit: contain` and display full image content without cropping in visual regression tests.

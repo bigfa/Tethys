@@ -76,7 +76,12 @@ components:
           type: string
           format: uri
           nullable: true
-          description: Null when the user is in read-only grace mode.
+          description: Thumbnail preview URL for the output image. Null when the user is in read-only grace mode.
+        downloadUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: Attachment download URL for the output image. Null when the user is in read-only grace mode.
         downloadAllowed:
           type: boolean
           description: False when subscription is inactive but still in grace period.
